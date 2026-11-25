@@ -8,6 +8,7 @@ import RecommendationsPage from './pages/RecommendationsPage';
 import PolicyRegistrationPage from './pages/PolicyRegistrationPage';
 import PremiumPaymentPage from './pages/PremiumPaymentPage';
 import PolicySearchPage from './pages/PolicySearchPage';
+import ClaimsPage from './pages/ClaimsPage';
 
 export default function App() {
   return (
@@ -22,6 +23,7 @@ export default function App() {
             <Route path="/register-policy" element={<PolicyRegistrationPage />} />
             <Route path="/payments" element={<PremiumPaymentPage />} />
             <Route path="/search" element={<PolicySearchPage />} />
+            <Route path="/claims" element={<ClaimsPage />} />
           </Route>
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
         </Routes>

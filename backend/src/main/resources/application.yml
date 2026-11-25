@@ -46,3 +46,4 @@ app:
     model-name: ${OPENAI_CHAT_MODEL:gpt-4o-mini}
     model-version: ${AI_MODEL_VERSION:deployment-v1}
     prompt-version: ${AI_PROMPT_VERSION:rec-v1}
+    claim-prompt-version: ${AI_CLAIM_PROMPT_VERSION:claim-v1}

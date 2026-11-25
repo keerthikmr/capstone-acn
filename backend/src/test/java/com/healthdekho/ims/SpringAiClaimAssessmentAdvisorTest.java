@@ -1,0 +1,156 @@
+package com.healthdekho.ims;
+
+import com.healthdekho.ims.ai.AiClaimAssessmentOutput;
+import com.healthdekho.ims.ai.ClaimAssessmentTools;
+import com.healthdekho.ims.ai.SpringAiClaimAssessmentAdvisor;
+import com.healthdekho.ims.entity.Customer;
+import com.healthdekho.ims.entity.CustomerPolicy;
+import com.healthdekho.ims.entity.DocumentStatus;
+import com.healthdekho.ims.entity.InsuranceClaim;
+import com.healthdekho.ims.entity.PolicyValidityStatus;
+import com.healthdekho.ims.entity.PremiumComplianceStatus;
+import com.healthdekho.ims.service.ClaimComplianceService;
+import org.junit.jupiter.api.Test;
+import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.beans.factory.ObjectProvider;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+class SpringAiClaimAssessmentAdvisorTest {
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void invokesToolCallingModelAndFormatsAdvisorySummary() {
+        ChatClient.Builder builder = mock(ChatClient.Builder.class);
+        ChatClient chatClient = mock(ChatClient.class);
+        ChatClient.ChatClientRequestSpec requestSpec = mock(ChatClient.ChatClientRequestSpec.class);
+        ChatClient.CallResponseSpec callResponseSpec = mock(ChatClient.CallResponseSpec.class);
+        ClaimAssessmentTools tools = mock(ClaimAssessmentTools.class);
+
+        when(builder.build()).thenReturn(chatClient);
+        when(chatClient.prompt()).thenReturn(requestSpec);
+        when(requestSpec.system(anyString())).thenReturn(requestSpec);
+        when(requestSpec.user(anyString())).thenReturn(requestSpec);
+        when(requestSpec.tools(any(Object[].class))).thenReturn(requestSpec);
+        when(requestSpec.call()).thenReturn(callResponseSpec);
+        when(callResponseSpec.entity(AiClaimAssessmentOutput.class)).thenReturn(
+                new AiClaimAssessmentOutput(
+                        "Policy is valid and all due installments are settled.",
+                        "LOW",
+                        List.of("Installment #1 paid on time", "Documents verified")
+                )
+        );
+
+        ObjectProvider<ChatClient.Builder> provider = mock(ObjectProvider.class);
+        when(provider.getIfAvailable()).thenReturn(builder);
+
+        SpringAiClaimAssessmentAdvisor advisor = new SpringAiClaimAssessmentAdvisor(
+                provider,
+                tools,
+                false,
+                "live-test-key",
+                "gpt-4o-mini"
+        );
+
+        InsuranceClaim claim = sampleClaim();
+        ClaimComplianceService.ComplianceEvaluation compliance = new ClaimComplianceService.ComplianceEvaluation(
+                PremiumComplianceStatus.COMPLIANT,
+                false,
+                PolicyValidityStatus.VALID,
+                true,
+                true,
+                true,
+                List.of(),
+                List.of("All checks passed."),
+                "All checks passed."
+        );
+
+        SpringAiClaimAssessmentAdvisor.ClaimAssessmentAdvice advice = advisor.assess(claim, compliance);
+
+        verify(requestSpec).tools(tools);
+        assertThat(advice.fallbackUsed()).isFalse();
+        assertThat(advice.modelName()).isEqualTo("gpt-4o-mini");
+        assertThat(advice.summary()).contains("Policy is valid and all due installments are settled.");
+        assertThat(advice.summary()).contains("[Risk: LOW]");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aiFailureFallsBackSafelyWithoutApprovingOrOverridingFailures() {
+        ChatClient.Builder builder = mock(ChatClient.Builder.class);
+        ChatClient chatClient = mock(ChatClient.class);
+        ChatClient.ChatClientRequestSpec requestSpec = mock(ChatClient.ChatClientRequestSpec.class);
+        ClaimAssessmentTools tools = mock(ClaimAssessmentTools.class);
+
+        when(builder.build()).thenReturn(chatClient);
+        when(chatClient.prompt()).thenReturn(requestSpec);
+        when(requestSpec.system(anyString())).thenReturn(requestSpec);
+        when(requestSpec.user(anyString())).thenReturn(requestSpec);
+        when(requestSpec.tools(any(Object[].class))).thenReturn(requestSpec);
+        when(requestSpec.call()).thenThrow(new RuntimeException("Simulated LLM outage"));
+
+        ObjectProvider<ChatClient.Builder> provider = mock(ObjectProvider.class);
+        when(provider.getIfAvailable()).thenReturn(builder);
+
+        SpringAiClaimAssessmentAdvisor advisor = new SpringAiClaimAssessmentAdvisor(
+                provider,
+                tools,
+                false,
+                "live-test-key",
+                "gpt-4o-mini"
+        );
+
+        InsuranceClaim claim = sampleClaim();
+        ClaimComplianceService.ComplianceEvaluation compliance = new ClaimComplianceService.ComplianceEvaluation(
+                PremiumComplianceStatus.NON_COMPLIANT,
+                true,
+                PolicyValidityStatus.VALID,
+                true,
+                true,
+                false,
+                List.of("Installment #2 due 2026-12-20 is unpaid."),
+                List.of(),
+                "Installment #2 due 2026-12-20 is unpaid."
+        );
+
+        SpringAiClaimAssessmentAdvisor.ClaimAssessmentAdvice advice = advisor.assess(claim, compliance);
+
+        assertThat(advice.fallbackUsed()).isTrue();
+        assertThat(advice.modelName()).contains("fallback-on-error");
+        assertThat(advice.summary()).contains("AI assessment service unavailable");
+        assertThat(advice.summary()).contains("cannot be approved");
+        assertThat(advice.summary()).contains("Installment #2 due 2026-12-20 is unpaid.");
+    }
+
+    private InsuranceClaim sampleClaim() {
+        Customer customer = new Customer();
+        customer.setCustomerId(1002L);
+        customer.setFullName("Meera Iyer");
+
+        CustomerPolicy policy = new CustomerPolicy();
+        policy.setPolicyId(3002L);
+        policy.setPolicyNumber("HDP-2026-0002");
+        policy.setCustomer(customer);
+
+        InsuranceClaim claim = new InsuranceClaim();
+        claim.setClaimId(8001L);
+        claim.setClaimNumber("CLM-2027-0001");
+        claim.setPolicy(policy);
+        claim.setCustomer(customer);
+        claim.setClaimDate(LocalDate.of(2027, 3, 15));
+        claim.setClaimAmount(new BigDecimal("85000.00"));
+        claim.setDescription("Hospitalization treatment claim.");
+        claim.setDocumentStatus(DocumentStatus.AVAILABLE);
+        claim.setDocumentVerified(true);
+        return claim;
+    }
+}

@@ -166,13 +166,22 @@ export default function DashboardPage() {
                     <td>{formatCurrency(policy.sumInsured)}</td>
                     <td><StatusBadge value={policy.status} /></td>
                     <td>
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        onClick={() => navigate(`/payments?policyNumber=${encodeURIComponent(policy.policyNumber)}`)}
-                      >
-                        Manage Payments
-                      </button>
+                      <div className="actions-row" style={{ marginTop: 0, gap: '0.45rem' }}>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => navigate(`/payments?policyNumber=${encodeURIComponent(policy.policyNumber)}`)}
+                        >
+                          Manage Payments
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => navigate(`/claims?policyNumber=${encodeURIComponent(policy.policyNumber)}`)}
+                        >
+                          File Claim
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}

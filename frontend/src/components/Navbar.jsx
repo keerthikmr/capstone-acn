@@ -36,6 +36,9 @@ export default function Navbar() {
         <NavLink to="/search" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
           Policy Search
         </NavLink>
+        <NavLink to="/claims" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
+          Claims
+        </NavLink>
       </nav>
 
       <div className="user-bar">

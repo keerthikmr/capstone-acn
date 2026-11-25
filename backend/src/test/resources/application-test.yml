@@ -20,3 +20,4 @@ app:
     model-name: healthdekho-test-fallback
     model-version: test-v1
     prompt-version: rec-v1
+    claim-prompt-version: claim-v1

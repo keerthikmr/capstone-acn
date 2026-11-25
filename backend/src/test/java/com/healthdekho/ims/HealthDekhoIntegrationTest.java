@@ -2,7 +2,11 @@ package com.healthdekho.ims;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.healthdekho.ims.ai.ClaimAssessmentTools;
+import com.healthdekho.ims.dto.ClaimDecisionRequest;
+import com.healthdekho.ims.dto.ClaimRegistrationRequest;
 import com.healthdekho.ims.dto.CreateManagedCustomerRequest;
+import com.healthdekho.ims.dto.DocumentVerificationRequest;
 import com.healthdekho.ims.dto.InstallmentPaymentRequestItem;
 import com.healthdekho.ims.dto.LoginRequest;
 import com.healthdekho.ims.dto.PolicyCustomizationOptions;
@@ -10,6 +14,8 @@ import com.healthdekho.ims.dto.PolicyRegistrationRequest;
 import com.healthdekho.ims.dto.PremiumPaymentRequest;
 import com.healthdekho.ims.dto.RecommendationRequestDto;
 import com.healthdekho.ims.dto.UpdateManagedCustomerRequest;
+import com.healthdekho.ims.entity.ClaimStatus;
+import com.healthdekho.ims.entity.DocumentStatus;
 import com.healthdekho.ims.entity.PolicyType;
 import com.healthdekho.ims.entity.PremiumFrequency;
 import org.junit.jupiter.api.Test;
@@ -35,6 +41,7 @@ import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -51,6 +58,9 @@ class HealthDekhoIntegrationTest {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Autowired
+    private ClaimAssessmentTools claimAssessmentTools;
 
     @Test
     void loginRejectsInvalidCredentialsAndAuthenticatesSeededCustomer() throws Exception {
@@ -657,6 +667,283 @@ class HealthDekhoIntegrationTest {
                         ))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message", containsString("No customizations selected")));
+    }
+
+    @Test
+    void fe1ClaimLifecycleEnforcesDeterministicGatesAndAdminWorkflow() throws Exception {
+        String meeraToken = loginAs("meera.iyer@example.com");
+        String aaravToken = loginAs("aarav.sharma@example.com");
+        String adminToken = loginAs("ops.admin@healthdekho.com");
+
+        // 1. Seeded claim CLM-2027-0001 is accessible to Meera and Admin, forbidden to Aarav
+        mockMvc.perform(get("/api/claims/CLM-2027-0001")
+                        .header("Authorization", "Bearer " + meeraToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.claimStatus", is("APPROVED")))
+                .andExpect(jsonPath("$.latestAssessment.premiumCompliance", is("COMPLIANT")));
+
+        mockMvc.perform(get("/api/claims/CLM-2027-0001")
+                        .header("Authorization", "Bearer " + aaravToken))
+                .andExpect(status().isForbidden());
+
+        // 2. Meera files a valid claim on HDP-2026-0002 (FULLY_PAID, within 2026-11-20..2027-11-19)
+        MvcResult createdClaim = mockMvc.perform(post("/api/claims")
+                        .header("Authorization", "Bearer " + meeraToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new ClaimRegistrationRequest(
+                                "HDP-2026-0002",
+                                LocalDate.of(2027, 4, 10),
+                                new BigDecimal("50000.00"),
+                                "Inpatient surgical procedure claim.",
+                                true
+                        ))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.claimStatus", is("PENDING_REVIEW")))
+                .andExpect(jsonPath("$.documentStatus", is("AVAILABLE")))
+                .andExpect(jsonPath("$.documentVerified", is(false)))
+                .andExpect(jsonPath("$.latestAssessment.premiumCompliance", is("COMPLIANT")))
+                .andExpect(jsonPath("$.latestAssessment.policyValidity", is("VALID")))
+                .andExpect(jsonPath("$.latestAssessment.deterministicEligible", is(false)))
+                .andReturn();
+
+        String validClaimNumber = objectMapper.readTree(createdClaim.getResponse().getContentAsString())
+                .get("claimNumber").asText();
+
+        // Customer cannot verify documents or record final decisions
+        mockMvc.perform(patch("/api/claims/" + validClaimNumber + "/documents")
+                        .header("Authorization", "Bearer " + meeraToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new DocumentVerificationRequest(DocumentStatus.AVAILABLE, true))))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/claims/" + validClaimNumber + "/decision")
+                        .header("Authorization", "Bearer " + meeraToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new ClaimDecisionRequest(ClaimStatus.APPROVED, "Self-approve attempt"))))
+                .andExpect(status().isForbidden());
+
+        // Admin cannot approve before supporting documents are verified
+        mockMvc.perform(post("/api/claims/" + validClaimNumber + "/decision")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new ClaimDecisionRequest(ClaimStatus.APPROVED, "Premature approval"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message", containsString("mandatory business rules failed")));
+
+        // Admin verifies supporting documents -> deterministicEligible becomes true
+        mockMvc.perform(patch("/api/claims/" + validClaimNumber + "/documents")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new DocumentVerificationRequest(DocumentStatus.AVAILABLE, true))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.documentVerified", is(true)))
+                .andExpect(jsonPath("$.latestAssessment.deterministicEligible", is(true)));
+
+        // Admin can now approve the claim and decision metadata is persisted
+        mockMvc.perform(post("/api/claims/" + validClaimNumber + "/decision")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new ClaimDecisionRequest(ClaimStatus.APPROVED, "Verified policy, payments, and docs."))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.claimStatus", is("APPROVED")))
+                .andExpect(jsonPath("$.decisions", hasSize(1)))
+                .andExpect(jsonPath("$.decisions[0].processingUserId", is("OPS-USER-1004")));
+    }
+
+    @Test
+    void fe1BlocksApprovalOnPaymentDefaultInvalidDatesAndMissingDocuments() throws Exception {
+        String aaravToken = loginAs("aarav.sharma@example.com");
+        String adminToken = loginAs("ops.admin@healthdekho.com");
+
+        // 1. Premium compliance & payment default failure on HDP-2026-0001 (installment #2 due 2026-12-20 is PARTIALLY_PAID)
+        MvcResult unpaidClaim = mockMvc.perform(post("/api/claims")
+                        .header("Authorization", "Bearer " + aaravToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new ClaimRegistrationRequest(
+                                "HDP-2026-0001",
+                                LocalDate.of(2027, 1, 15),
+                                new BigDecimal("100000.00"),
+                                "Claim submitted while installment #2 is partially paid.",
+                                true
+                        ))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.latestAssessment.premiumCompliance", is("NON_COMPLIANT")))
+                .andExpect(jsonPath("$.latestAssessment.paymentDefault", is(true)))
+                .andExpect(jsonPath("$.latestAssessment.deterministicEligible", is(false)))
+                .andReturn();
+
+        String unpaidClaimNumber = objectMapper.readTree(unpaidClaim.getResponse().getContentAsString())
+                .get("claimNumber").asText();
+
+        // Even after verifying documents, payment default blocks approval
+        mockMvc.perform(patch("/api/claims/" + unpaidClaimNumber + "/documents")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new DocumentVerificationRequest(DocumentStatus.AVAILABLE, true))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.latestAssessment.deterministicEligible", is(false)));
+
+        mockMvc.perform(post("/api/claims/" + unpaidClaimNumber + "/decision")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new ClaimDecisionRequest(ClaimStatus.APPROVED, "Override attempt"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message", containsString("cannot be approved")));
+
+        mockMvc.perform(post("/api/claims/" + unpaidClaimNumber + "/decision")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new ClaimDecisionRequest(ClaimStatus.REJECTED, "Unpaid due premium on claim date."))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.claimStatus", is("REJECTED")));
+
+        // 2. Managed policyholder claim without documents starts PENDING_DOCUMENTS & validates window/sum insured
+        MvcResult holderResult = mockMvc.perform(post("/api/customers")
+                        .header("Authorization", "Bearer " + aaravToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new CreateManagedCustomerRequest(
+                                "Kavya Sharma",
+                                LocalDate.of(1994, 5, 10),
+                                "9876501999",
+                                null
+                        ))))
+                .andExpect(status().isCreated())
+                .andReturn();
+        long kavyaId = objectMapper.readTree(holderResult.getResponse().getContentAsString())
+                .get("customerId").asLong();
+
+        MvcResult kavyaPolicyRes = mockMvc.perform(post("/api/policies")
+                        .header("Authorization", "Bearer " + aaravToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new PolicyRegistrationRequest(
+                                2002L,
+                                LocalDate.of(2026, 11, 20),
+                                null,
+                                kavyaId
+                        ))))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String kavyaPolicyNumber = objectMapper.readTree(kavyaPolicyRes.getResponse().getContentAsString())
+                .get("policyNumber").asText();
+
+        // Out-of-window claim date & missing documents
+        MvcResult invalidClaim = mockMvc.perform(post("/api/claims")
+                        .header("Authorization", "Bearer " + aaravToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new ClaimRegistrationRequest(
+                                kavyaPolicyNumber,
+                                LocalDate.of(2028, 1, 5),
+                                new BigDecimal("2500000.00"),
+                                "Claim outside coverage window and exceeding sum insured.",
+                                false
+                        ))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.claimStatus", is("PENDING_DOCUMENTS")))
+                .andExpect(jsonPath("$.documentStatus", is("NOT_AVAILABLE")))
+                .andExpect(jsonPath("$.latestAssessment.policyValidity", is("INVALID")))
+                .andExpect(jsonPath("$.latestAssessment.deterministicEligible", is(false)))
+                .andReturn();
+
+        String invalidClaimNumber = objectMapper.readTree(invalidClaim.getResponse().getContentAsString())
+                .get("claimNumber").asText();
+
+        // Cannot mark NOT_AVAILABLE documents as verified
+        mockMvc.perform(patch("/api/claims/" + invalidClaimNumber + "/documents")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new DocumentVerificationRequest(DocumentStatus.NOT_AVAILABLE, true))))
+                .andExpect(status().isBadRequest());
+
+        // Account holder can list claims including managed policyholder claims
+        mockMvc.perform(get("/api/claims")
+                        .header("Authorization", "Bearer " + aaravToken)
+                        .param("claimNumber", invalidClaimNumber))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content", hasSize(1)))
+                .andExpect(jsonPath("$.content[0].customerId", is((int) kavyaId)));
+    }
+
+    @Test
+    void fe1ReassessmentSucceedsAfterPayingDueInstallmentAndToolsReturnDbSnapshots() throws Exception {
+        String aaravToken = loginAs("aarav.sharma@example.com");
+        String adminToken = loginAs("ops.admin@healthdekho.com");
+
+        // Verify @Tool callbacks retrieve accurate PostgreSQL/H2 snapshots
+        ClaimAssessmentTools.PolicyToolSnapshot policySnapshot =
+                claimAssessmentTools.getPolicyDetails("HDP-2026-0002");
+        org.assertj.core.api.Assertions.assertThat(policySnapshot.policyStatus()).isEqualTo("FULLY_PAID");
+        ClaimAssessmentTools.PaymentComplianceToolSnapshot paymentSnapshot =
+                claimAssessmentTools.getPremiumPaymentHistory("HDP-2026-0001", "2027-01-15");
+        org.assertj.core.api.Assertions.assertThat(paymentSnapshot.premiumCompliance()).isEqualTo("NON_COMPLIANT");
+        org.assertj.core.api.Assertions.assertThat(paymentSnapshot.paymentDefault()).isTrue();
+        ClaimAssessmentTools.DocumentToolSnapshot docSnapshot =
+                claimAssessmentTools.getDocumentStatus("CLM-2027-0001");
+        org.assertj.core.api.Assertions.assertThat(docSnapshot.documentVerified()).isTrue();
+
+        // Aarav files claim on HDP-2026-0001 for 2027-01-15 (installment #2 due 2026-12-20 is partially paid)
+        MvcResult createdClaim = mockMvc.perform(post("/api/claims")
+                        .header("Authorization", "Bearer " + aaravToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new ClaimRegistrationRequest(
+                                "HDP-2026-0001",
+                                LocalDate.of(2027, 1, 15),
+                                new BigDecimal("250000.00"),
+                                "Accident hospitalization claim.",
+                                true
+                        ))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.latestAssessment.premiumCompliance", is("NON_COMPLIANT")))
+                .andExpect(jsonPath("$.latestAssessment.paymentDefault", is(true)))
+                .andReturn();
+
+        String claimNumber = objectMapper.readTree(createdClaim.getResponse().getContentAsString())
+                .get("claimNumber").asText();
+
+        // Aarav pays remaining balance (750.00) on installment #2 (ID 4002) within grace period
+        mockMvc.perform(post("/api/payments")
+                        .header("Authorization", "Bearer " + aaravToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new PremiumPaymentRequest(
+                                "HDP-2026-0001",
+                                "UPI",
+                                LocalDate.of(2026, 12, 22),
+                                List.of(new InstallmentPaymentRequestItem(4002L, new BigDecimal("750.00")))
+                        ))))
+                .andExpect(status().isOk());
+
+        // Re-assess claim -> premium compliance flips to COMPLIANT
+        mockMvc.perform(post("/api/claims/" + claimNumber + "/assess")
+                        .header("Authorization", "Bearer " + aaravToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.latestAssessment.premiumCompliance", is("COMPLIANT")))
+                .andExpect(jsonPath("$.latestAssessment.paymentDefault", is(false)))
+                .andExpect(jsonPath("$.assessments", hasSize(2)));
+
+        // Admin verifies documents and approves
+        mockMvc.perform(patch("/api/claims/" + claimNumber + "/documents")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new DocumentVerificationRequest(DocumentStatus.AVAILABLE, true))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.latestAssessment.deterministicEligible", is(true)));
+
+        mockMvc.perform(post("/api/claims/" + claimNumber + "/decision")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new ClaimDecisionRequest(ClaimStatus.APPROVED, "Due installments settled and docs verified."))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.claimStatus", is("APPROVED")));
     }
 
     private String loginAs(String email) throws Exception {
