@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import apiClient, { extractErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import StatusBadge from '../components/StatusBadge';
-import { calculateAgeFromDob, formatCurrency, formatFrequency, formatTerm } from '../utils/formatters';
+import { calculateAgeFromDob, formatCurrency, formatFrequency, formatTerm, getTodayLocalIso } from '../utils/formatters';
 
 export default function RecommendationsPage() {
   const { user } = useAuth();
@@ -20,7 +20,9 @@ export default function RecommendationsPage() {
   const [loadingHistory, setLoadingHistory] = useState(true);
   const [error, setError] = useState('');
 
-  const calculatedAge = calculateAgeFromDob(dateOfBirth);
+  const todayIso = getTodayLocalIso();
+  const isFutureDob = Boolean(dateOfBirth && dateOfBirth > todayIso);
+  const calculatedAge = isFutureDob ? null : calculateAgeFromDob(dateOfBirth);
 
   useEffect(() => {
     let active = true;
@@ -53,7 +55,7 @@ export default function RecommendationsPage() {
     e.preventDefault();
     setError('');
 
-    if (dateOfBirth && new Date(dateOfBirth) > new Date()) {
+    if (dateOfBirth && dateOfBirth > todayIso) {
       setError('Date of birth cannot be in the future.');
       return;
     }
@@ -88,25 +90,30 @@ export default function RecommendationsPage() {
         </div>
       </div>
 
-      {error && <div className="alert alert-error">{error}</div>}
+      {error && <div className="alert alert-error" role="alert">{error}</div>}
 
       <section className="card">
         <div className="card-header">
           <h2>Your Insurance Preferences</h2>
-          {calculatedAge !== null && (
-            <span className="badge badge-info">Calculated Age: {calculatedAge} years</span>
+          {isFutureDob ? (
+            <span className="badge badge-danger">Date of birth cannot be in the future</span>
+          ) : (
+            calculatedAge !== null && (
+              <span className="badge badge-info">Calculated Age: {calculatedAge} years</span>
+            )
           )}
         </div>
 
-        <form onSubmit={handleSubmit}>
+        <form onSubmit={handleSubmit} noValidate>
           <div className="form-grid">
             <div className="form-field">
               <label htmlFor="rec-dob">Date of Birth</label>
               <input
                 id="rec-dob"
+                name="dateOfBirth"
                 type="date"
                 value={dateOfBirth}
-                max={new Date().toISOString().slice(0, 10)}
+                max={todayIso}
                 onChange={(e) => setDateOfBirth(e.target.value)}
               />
             </div>

@@ -65,14 +65,23 @@ export function calculateTotalPremium(premiumAmount, frequency, termMonths) {
   return Number(premiumAmount) * installments;
 }
 
+export function getTodayLocalIso() {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
 export function calculateAgeFromDob(dobStr) {
   if (!dobStr) return null;
-  const dob = new Date(dobStr);
-  if (Number.isNaN(dob.getTime())) return null;
+  const parts = dobStr.split('-').map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return null;
+  const [birthYear, birthMonth, birthDay] = parts;
   const today = new Date();
-  let age = today.getFullYear() - dob.getFullYear();
-  const monthDiff = today.getMonth() - dob.getMonth();
-  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < dob.getDate())) {
+  let age = today.getFullYear() - birthYear;
+  const monthDiff = today.getMonth() + 1 - birthMonth;
+  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birthDay)) {
     age--;
   }
   return age;

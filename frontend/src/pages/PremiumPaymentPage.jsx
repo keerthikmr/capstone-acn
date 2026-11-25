@@ -2,7 +2,36 @@ import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import apiClient, { extractErrorMessage } from '../api/client';
 import StatusBadge from '../components/StatusBadge';
-import { formatCurrency, formatTerm } from '../utils/formatters';
+import { formatCurrency, formatTerm, getTodayLocalIso } from '../utils/formatters';
+
+function getProjectedInstallmentAmounts(inst, paymentDate) {
+  const existingPenalty = Number(inst.penaltyAmount || 0);
+  const scheduled = Number(inst.scheduledAmount || 0);
+  const paid = Number(inst.paidAmount || 0);
+  const baseOutstanding = Number(inst.outstandingAmount || 0);
+
+  if (
+    inst.eligibleForPayment &&
+    paymentDate &&
+    inst.gracePeriodEndDate &&
+    paymentDate > inst.gracePeriodEndDate &&
+    existingPenalty === 0
+  ) {
+    const unpaidPrincipal = Math.max(0, scheduled - paid);
+    const projectedPenalty = Math.round(unpaidPrincipal * 0.1 * 100) / 100;
+    return {
+      projectedPenalty,
+      effectivePenalty: existingPenalty + projectedPenalty,
+      effectiveOutstanding: Math.round((baseOutstanding + projectedPenalty) * 100) / 100,
+    };
+  }
+
+  return {
+    projectedPenalty: 0,
+    effectivePenalty: existingPenalty,
+    effectiveOutstanding: baseOutstanding,
+  };
+}
 
 export default function PremiumPaymentPage() {
   const [searchParams] = useSearchParams();
@@ -12,7 +41,7 @@ export default function PremiumPaymentPage() {
   const [policyDetails, setPolicyDetails] = useState(null);
   const [selectedInstallments, setSelectedInstallments] = useState({});
   const [paymentMethod, setPaymentMethod] = useState('UPI');
-  const [paymentDate, setPaymentDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [paymentDate, setPaymentDate] = useState(() => getTodayLocalIso());
 
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -52,14 +81,32 @@ export default function PremiumPaymentPage() {
   };
 
   const toggleInstallment = (inst) => {
+    const { effectiveOutstanding } = getProjectedInstallmentAmounts(inst, paymentDate);
     setSelectedInstallments((prev) => {
       const copy = { ...prev };
       if (copy[inst.installmentId] !== undefined) {
         delete copy[inst.installmentId];
       } else {
-        copy[inst.installmentId] = String(inst.outstandingAmount);
+        copy[inst.installmentId] = String(effectiveOutstanding);
       }
       return copy;
+    });
+  };
+
+  const handlePaymentDateChange = (nextDate) => {
+    setPaymentDate(nextDate);
+    if (!policyDetails) return;
+    setSelectedInstallments((prev) => {
+      const updated = { ...prev };
+      for (const inst of policyDetails.installments) {
+        if (updated[inst.installmentId] === undefined) continue;
+        const oldEffective = String(getProjectedInstallmentAmounts(inst, paymentDate).effectiveOutstanding);
+        const newEffective = String(getProjectedInstallmentAmounts(inst, nextDate).effectiveOutstanding);
+        if (updated[inst.installmentId] === oldEffective) {
+          updated[inst.installmentId] = newEffective;
+        }
+      }
+      return updated;
     });
   };
 
@@ -146,8 +193,8 @@ export default function PremiumPaymentPage() {
         </form>
       </section>
 
-      {error && <div className="alert alert-error">{error}</div>}
-      {successMsg && <div className="alert alert-success">{successMsg}</div>}
+      {error && <div className="alert alert-error" role="alert">{error}</div>}
+      {successMsg && <div className="alert alert-success" role="status">{successMsg}</div>}
 
       {policyDetails && (
         <>
@@ -167,9 +214,10 @@ export default function PremiumPaymentPage() {
               </div>
 
               <div className="stat-card">
-                <div className="stat-label">Coverage Period</div>
-                <div style={{ fontWeight: 600, marginTop: '0.25rem' }}>
-                  {policyDetails.startDate} to {policyDetails.maturityDate}
+                <div className="stat-label">Policy Dates</div>
+                <div style={{ fontSize: '0.9rem', marginTop: '0.25rem' }}>
+                  <div><strong>Start Date:</strong> {policyDetails.startDate}</div>
+                  <div><strong>Maturity Date:</strong> {policyDetails.maturityDate}</div>
                 </div>
               </div>
 
@@ -204,7 +252,7 @@ export default function PremiumPaymentPage() {
               <h2>Premium Payment Schedule</h2>
             </div>
 
-            <form onSubmit={handlePaySelected}>
+            <form onSubmit={handlePaySelected} noValidate>
               <div className="table-wrap">
                 <table>
                   <thead>
@@ -225,10 +273,14 @@ export default function PremiumPaymentPage() {
                   <tbody>
                     {policyDetails.installments.map((inst) => {
                       const isChecked = selectedInstallments[inst.installmentId] !== undefined;
+                      const { projectedPenalty, effectivePenalty, effectiveOutstanding } =
+                        getProjectedInstallmentAmounts(inst, paymentDate);
                       return (
                         <tr key={inst.installmentId}>
                           <td>
                             <input
+                              id={`select-inst-${inst.installmentId}`}
+                              name={`selectInst_${inst.installmentId}`}
                               type="checkbox"
                               aria-label={`Select installment ${inst.installmentNumber}`}
                               disabled={!inst.eligibleForPayment}
@@ -241,20 +293,29 @@ export default function PremiumPaymentPage() {
                           <td>{inst.dueDate}</td>
                           <td>{inst.gracePeriodEndDate}</td>
                           <td>{formatCurrency(inst.scheduledAmount)}</td>
-                          <td>{formatCurrency(inst.penaltyAmount)}</td>
+                          <td>
+                            {formatCurrency(effectivePenalty)}
+                            {projectedPenalty > 0 && (
+                              <div style={{ fontSize: '0.75rem', color: 'var(--danger)' }}>
+                                (10% late fee for {paymentDate})
+                              </div>
+                            )}
+                          </td>
                           <td>{formatCurrency(inst.paidAmount)}</td>
-                          <td><strong>{formatCurrency(inst.outstandingAmount)}</strong></td>
-                          <td><StatusBadge value={inst.paymentStatus} /></td>
+                          <td><strong>{formatCurrency(effectiveOutstanding)}</strong></td>
+                          <td><StatusBadge value={projectedPenalty > 0 ? 'OVERDUE' : inst.paymentStatus} /></td>
                           <td>
                             {inst.eligibleForPayment ? (
                               <input
+                                id={`pay-amount-${inst.installmentId}`}
+                                name={`payAmount_${inst.installmentId}`}
                                 type="number"
                                 step="0.01"
                                 min="0.01"
-                                max={inst.outstandingAmount}
+                                max={effectiveOutstanding}
                                 disabled={!isChecked}
                                 value={isChecked ? selectedInstallments[inst.installmentId] : ''}
-                                placeholder={String(inst.outstandingAmount)}
+                                placeholder={String(effectiveOutstanding)}
                                 onChange={(e) => updateInstallmentAmount(inst.installmentId, e.target.value)}
                                 style={{
                                   width: '120px',
@@ -279,6 +340,7 @@ export default function PremiumPaymentPage() {
                   <label htmlFor="pay-method">Payment Method</label>
                   <select
                     id="pay-method"
+                    name="paymentMethod"
                     value={paymentMethod}
                     onChange={(e) => setPaymentMethod(e.target.value)}
                   >
@@ -293,9 +355,10 @@ export default function PremiumPaymentPage() {
                   <label htmlFor="pay-date">Payment Date</label>
                   <input
                     id="pay-date"
+                    name="paymentDate"
                     type="date"
                     value={paymentDate}
-                    onChange={(e) => setPaymentDate(e.target.value)}
+                    onChange={(e) => handlePaymentDateChange(e.target.value)}
                   />
                 </div>
 

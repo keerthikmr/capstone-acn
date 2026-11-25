@@ -2,7 +2,7 @@ import { useState } from 'react';
 import apiClient, { extractErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import StatusBadge from '../components/StatusBadge';
-import { formatCurrency } from '../utils/formatters';
+import { formatCurrency, getTodayLocalIso } from '../utils/formatters';
 
 export default function PolicySearchPage() {
   const { user } = useAuth();
@@ -69,15 +69,16 @@ export default function PolicySearchPage() {
         </div>
       </div>
 
-      {error && <div className="alert alert-error">{error}</div>}
+      {error && <div className="alert alert-error" role="alert">{error}</div>}
 
       <section className="card">
-        <form onSubmit={handleSubmit}>
+        <form onSubmit={handleSubmit} noValidate>
           <div className="form-grid">
             <div className="form-field">
               <label htmlFor="search-name">Customer Name</label>
               <input
                 id="search-name"
+                name="customerName"
                 type="text"
                 placeholder="e.g., Aarav Sharma"
                 value={customerName}
@@ -89,6 +90,7 @@ export default function PolicySearchPage() {
               <label htmlFor="search-policy">Policy Identifier</label>
               <input
                 id="search-policy"
+                name="policyNumber"
                 type="text"
                 placeholder="e.g., HDP-2026-0001"
                 value={policyNumber}
@@ -100,8 +102,9 @@ export default function PolicySearchPage() {
               <label htmlFor="search-dob">Date of Birth</label>
               <input
                 id="search-dob"
+                name="dateOfBirth"
                 type="date"
-                max={new Date().toISOString().slice(0, 10)}
+                max={getTodayLocalIso()}
                 value={dateOfBirth}
                 onChange={(e) => setDateOfBirth(e.target.value)}
               />
@@ -171,10 +174,10 @@ export default function PolicySearchPage() {
                 </table>
               </div>
 
-              {results.totalPages > 1 && (
+              {results.totalElements > 0 && (
                 <div className="pagination-bar">
                   <span>
-                    Page {page + 1} of {results.totalPages}
+                    Page {page + 1} of {Math.max(results.totalPages, 1)}
                   </span>
                   <div className="actions-row" style={{ marginTop: 0 }}>
                     <button

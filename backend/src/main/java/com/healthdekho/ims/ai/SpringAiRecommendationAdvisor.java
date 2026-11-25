@@ -269,7 +269,8 @@ public class SpringAiRecommendationAdvisor {
             reasons.add("matches your preferred %s category".formatted(preferredPolicyType.name()));
         }
         if (desiredTermMonths != null && Math.abs(product.getTermMonths() - desiredTermMonths) <= 24) {
-            reasons.add("aligns closely with your %d-month term horizon".formatted(product.getTermMonths()));
+            reasons.add("its %d-month term aligns closely with your %d-month target"
+                    .formatted(product.getTermMonths(), desiredTermMonths));
         }
         if (!goalsLower.isBlank()) {
             reasons.add("supports your goal profile at entry age %d".formatted(age));

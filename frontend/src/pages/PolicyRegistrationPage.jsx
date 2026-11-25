@@ -8,6 +8,7 @@ import {
   formatCurrency,
   formatFrequency,
   formatTerm,
+  getTodayLocalIso,
 } from '../utils/formatters';
 
 export default function PolicyRegistrationPage() {
@@ -21,7 +22,7 @@ export default function PolicyRegistrationPage() {
   const [availableProducts, setAvailableProducts] = useState([]);
   const [selectedProductId, setSelectedProductId] = useState(initialProductId);
   const [selectedProduct, setSelectedProduct] = useState(null);
-  const [startDate, setStartDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [startDate, setStartDate] = useState(() => getTodayLocalIso());
 
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
