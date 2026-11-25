@@ -1,0 +1,6 @@
+# Local offline AI fallback profile when no live LLM API key is configured
+app:
+  ai:
+    mock-enabled: true
+    model-name: healthdekho-deterministic-fallback
+    model-version: mock-v1

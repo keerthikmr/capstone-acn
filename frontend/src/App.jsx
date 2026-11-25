@@ -1,0 +1,29 @@
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { AuthProvider } from './context/AuthContext';
+import ProtectedRoute from './components/ProtectedRoute';
+import LoginPage from './pages/LoginPage';
+import DashboardPage from './pages/DashboardPage';
+import RecommendationsPage from './pages/RecommendationsPage';
+import PolicyRegistrationPage from './pages/PolicyRegistrationPage';
+import PremiumPaymentPage from './pages/PremiumPaymentPage';
+import PolicySearchPage from './pages/PolicySearchPage';
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <BrowserRouter>
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+          <Route element={<ProtectedRoute />}>
+            <Route path="/dashboard" element={<DashboardPage />} />
+            <Route path="/recommendations" element={<RecommendationsPage />} />
+            <Route path="/register-policy" element={<PolicyRegistrationPage />} />
+            <Route path="/payments" element={<PremiumPaymentPage />} />
+            <Route path="/search" element={<PolicySearchPage />} />
+          </Route>
+          <Route path="*" element={<Navigate to="/dashboard" replace />} />
+        </Routes>
+      </BrowserRouter>
+    </AuthProvider>
+  );
+}

@@ -1,0 +1,301 @@
+package com.healthdekho.ims.service;
+
+import com.healthdekho.ims.dto.InstallmentDto;
+import com.healthdekho.ims.dto.InstallmentPaymentRequestItem;
+import com.healthdekho.ims.dto.PaymentTransactionDto;
+import com.healthdekho.ims.dto.PolicyPaymentDetailsDto;
+import com.healthdekho.ims.dto.PremiumPaymentRequest;
+import com.healthdekho.ims.dto.PremiumPaymentResultDto;
+import com.healthdekho.ims.entity.CustomerPolicy;
+import com.healthdekho.ims.entity.PaymentStatus;
+import com.healthdekho.ims.entity.PolicyStatus;
+import com.healthdekho.ims.entity.PremiumInstallment;
+import com.healthdekho.ims.entity.PremiumPayment;
+import com.healthdekho.ims.exception.BusinessValidationException;
+import com.healthdekho.ims.exception.ResourceNotFoundException;
+import com.healthdekho.ims.repository.CustomerPolicyRepository;
+import com.healthdekho.ims.repository.PremiumInstallmentRepository;
+import com.healthdekho.ims.repository.PremiumPaymentRepository;
+import com.healthdekho.ims.security.AuthenticatedUser;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+/**
+ * Manages premium installment schedules, late-grace penalties, and payment transactions.
+ */
+@Service
+public class PaymentService {
+
+    private static final Set<String> SUPPORTED_PAYMENT_METHODS = Set.of("UPI", "CARD", "NET_BANKING", "BANK_TRANSFER");
+
+    private final CustomerPolicyRepository customerPolicyRepository;
+    private final PremiumInstallmentRepository installmentRepository;
+    private final PremiumPaymentRepository paymentRepository;
+
+    public PaymentService(
+            CustomerPolicyRepository customerPolicyRepository,
+            PremiumInstallmentRepository installmentRepository,
+            PremiumPaymentRepository paymentRepository
+    ) {
+        this.customerPolicyRepository = customerPolicyRepository;
+        this.installmentRepository = installmentRepository;
+        this.paymentRepository = paymentRepository;
+    }
+
+    @Transactional(readOnly = true)
+    public PolicyPaymentDetailsDto getPolicyPaymentDetails(String policyNumber, AuthenticatedUser user) {
+        CustomerPolicy policy = loadAuthorizedPolicy(policyNumber, user);
+        return buildPolicyPaymentDetails(policy, LocalDate.now());
+    }
+
+    @Transactional
+    public PremiumPaymentResultDto processPayments(PremiumPaymentRequest request, AuthenticatedUser user) {
+        CustomerPolicy policy = loadAuthorizedPolicy(request.policyNumber(), user);
+
+        String normalizedMethod = request.paymentMethod().trim().toUpperCase();
+        if (!SUPPORTED_PAYMENT_METHODS.contains(normalizedMethod)) {
+            throw new BusinessValidationException(
+                    "Unsupported payment method '%s'. Supported methods: UPI, CARD, NET_BANKING, BANK_TRANSFER."
+                            .formatted(request.paymentMethod())
+            );
+        }
+
+        LocalDate paymentDate = request.paymentDate() != null ? request.paymentDate() : LocalDate.now();
+        List<PremiumInstallment> allInstallments = installmentRepository
+                .findByPolicyPolicyIdOrderByInstallmentNumberAsc(policy.getPolicyId());
+        Map<Long, PremiumInstallment> installmentMap = allInstallments.stream()
+                .collect(Collectors.toMap(PremiumInstallment::getInstallmentId, Function.identity()));
+
+        Set<Long> seenInstallmentIds = new HashSet<>();
+        List<PaymentTransactionDto> createdTransactions = new ArrayList<>();
+
+        for (InstallmentPaymentRequestItem item : request.installments()) {
+            if (!seenInstallmentIds.add(item.installmentId())) {
+                throw new BusinessValidationException(
+                        "Duplicate installment selection detected for installment ID: " + item.installmentId());
+            }
+
+            PremiumInstallment installment = installmentMap.get(item.installmentId());
+            if (installment == null) {
+                throw new ResourceNotFoundException(
+                        "Installment ID %d does not belong to policy %s."
+                                .formatted(item.installmentId(), policy.getPolicyNumber())
+                );
+            }
+
+            PaymentTransactionDto txDto = applyInstallmentPayment(
+                    installment,
+                    item.amount(),
+                    paymentDate,
+                    normalizedMethod
+            );
+            createdTransactions.add(txDto);
+        }
+
+        updatePolicyStatusIfFullyPaid(policy, allInstallments);
+
+        PolicyPaymentDetailsDto updatedDetails = buildPolicyPaymentDetails(policy, paymentDate);
+        return new PremiumPaymentResultDto(
+                policy.getPolicyNumber(),
+                createdTransactions,
+                updatedDetails,
+                "Recorded %d premium payment transaction(s) for policy %s."
+                        .formatted(createdTransactions.size(), policy.getPolicyNumber())
+        );
+    }
+
+    private PaymentTransactionDto applyInstallmentPayment(
+            PremiumInstallment installment,
+            BigDecimal requestedAmount,
+            LocalDate paymentDate,
+            String paymentMethod
+    ) {
+        if (installment.getPaymentStatus() == PaymentStatus.PAID) {
+            throw new BusinessValidationException(
+                    "Installment #%d is already fully paid; duplicate payment is not permitted."
+                            .formatted(installment.getInstallmentNumber())
+            );
+        }
+
+        BigDecimal newlyAssessedPenalty = PremiumCalculationHelper.calculatePotentialPenalty(installment, paymentDate);
+        BigDecimal effectivePenalty = installment.getPenaltyAmount().add(newlyAssessedPenalty);
+        BigDecimal totalDueWithPenalty = installment.getScheduledAmount().add(effectivePenalty);
+        BigDecimal outstandingBeforePayment = totalDueWithPenalty
+                .subtract(installment.getPaidAmount())
+                .max(BigDecimal.ZERO);
+
+        if (outstandingBeforePayment.compareTo(BigDecimal.ZERO) == 0) {
+            throw new BusinessValidationException(
+                    "Installment #%d has no remaining balance."
+                            .formatted(installment.getInstallmentNumber())
+            );
+        }
+
+        BigDecimal amountToPay = requestedAmount != null ? requestedAmount : outstandingBeforePayment;
+        if (amountToPay.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new BusinessValidationException("Payment amount must be greater than zero.");
+        }
+        if (amountToPay.compareTo(outstandingBeforePayment) > 0) {
+            throw new BusinessValidationException(
+                    "Payment amount (%.2f) exceeds outstanding balance (%.2f) for installment #%d."
+                            .formatted(amountToPay, outstandingBeforePayment, installment.getInstallmentNumber())
+            );
+        }
+
+        if (newlyAssessedPenalty.compareTo(BigDecimal.ZERO) > 0) {
+            installment.setPenaltyAmount(effectivePenalty);
+        }
+
+        BigDecimal updatedPaid = installment.getPaidAmount().add(amountToPay);
+        installment.setPaidAmount(updatedPaid);
+        installment.setPaymentStatus(determinePostPaymentStatus(installment, totalDueWithPenalty, paymentDate));
+        installmentRepository.save(installment);
+
+        PremiumPayment payment = new PremiumPayment();
+        payment.setInstallment(installment);
+        payment.setTransactionReference(generateTransactionReference());
+        payment.setPaymentDate(paymentDate);
+        payment.setAmountPaid(amountToPay);
+        payment.setPenaltyAmount(newlyAssessedPenalty);
+        payment.setPaymentMethod(paymentMethod);
+        PremiumPayment savedPayment = paymentRepository.save(payment);
+
+        return toTransactionDto(savedPayment);
+    }
+
+    private PaymentStatus determinePostPaymentStatus(
+            PremiumInstallment installment,
+            BigDecimal totalDueWithPenalty,
+            LocalDate paymentDate
+    ) {
+        if (installment.getPaidAmount().compareTo(totalDueWithPenalty) >= 0) {
+            return PaymentStatus.PAID;
+        }
+        return switch (installment.getPaymentStatus()) {
+            case PAID -> PaymentStatus.PAID;
+            case PENDING, PARTIALLY_PAID, OVERDUE -> paymentDate.isAfter(installment.getGracePeriodEndDate())
+                    ? PaymentStatus.OVERDUE
+                    : PaymentStatus.PARTIALLY_PAID;
+        };
+    }
+
+    private void updatePolicyStatusIfFullyPaid(CustomerPolicy policy, List<PremiumInstallment> allInstallments) {
+        boolean allInstallmentsPaid = !allInstallments.isEmpty() && allInstallments.stream()
+                .allMatch(inst -> inst.getPaymentStatus() == PaymentStatus.PAID);
+        BigDecimal totalPaid = PremiumCalculationHelper.sumPaidAmount(allInstallments);
+
+        if (allInstallmentsPaid && totalPaid.compareTo(policy.getTotalPremiumPayable()) >= 0) {
+            policy.setStatus(PolicyStatus.FULLY_PAID);
+            customerPolicyRepository.save(policy);
+        }
+    }
+
+    private CustomerPolicy loadAuthorizedPolicy(String policyNumber, AuthenticatedUser user) {
+        if (policyNumber == null || policyNumber.isBlank()) {
+            throw new BusinessValidationException("Policy identifier is required.");
+        }
+        CustomerPolicy policy = customerPolicyRepository.findByPolicyNumberIgnoreCase(policyNumber.trim())
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Policy not found for identifier: " + policyNumber.trim()));
+
+        if (!user.isAdmin() && !policy.getCustomer().getCustomerId().equals(user.getCustomerId())) {
+            throw new AccessDeniedException("You are not authorized to access policy " + policy.getPolicyNumber());
+        }
+        return policy;
+    }
+
+    private PolicyPaymentDetailsDto buildPolicyPaymentDetails(CustomerPolicy policy, LocalDate referenceDate) {
+        List<PremiumInstallment> installments = installmentRepository
+                .findByPolicyPolicyIdOrderByInstallmentNumberAsc(policy.getPolicyId());
+        List<PremiumPayment> payments = paymentRepository
+                .findByInstallmentPolicyPolicyIdOrderByPaymentDateDescPaymentIdDesc(policy.getPolicyId());
+
+        List<InstallmentDto> installmentDtos = installments.stream()
+                .map(inst -> toInstallmentDto(inst, referenceDate))
+                .toList();
+
+        List<PaymentTransactionDto> paymentDtos = payments.stream()
+                .map(this::toTransactionDto)
+                .toList();
+
+        BigDecimal totalPenalty = PremiumCalculationHelper.sumPenaltyAmount(installments);
+        BigDecimal totalPaid = PremiumCalculationHelper.sumPaidAmount(installments);
+        BigDecimal totalRemaining = PremiumCalculationHelper.calculateRemainingPolicyBalance(policy, installments);
+
+        return new PolicyPaymentDetailsDto(
+                policy.getPolicyId(),
+                policy.getPolicyNumber(),
+                policy.getCustomer().getFullName(),
+                policy.getProduct().getPolicyName(),
+                policy.getProduct().getPolicyType(),
+                policy.getProduct().getTermMonths(),
+                policy.getStartDate(),
+                policy.getMaturityDate(),
+                policy.getStatus(),
+                policy.getTotalPremiumPayable(),
+                totalPenalty,
+                totalPaid,
+                totalRemaining,
+                installmentDtos,
+                paymentDtos
+        );
+    }
+
+    private InstallmentDto toInstallmentDto(PremiumInstallment installment, LocalDate referenceDate) {
+        PaymentStatus effectiveStatus = PremiumCalculationHelper.resolveEffectiveStatus(installment, referenceDate);
+        BigDecimal previewPenalty = PremiumCalculationHelper.calculatePotentialPenalty(installment, referenceDate);
+        BigDecimal effectivePenalty = installment.getPenaltyAmount().add(previewPenalty);
+        BigDecimal outstanding = installment.getScheduledAmount()
+                .add(effectivePenalty)
+                .subtract(installment.getPaidAmount())
+                .max(BigDecimal.ZERO);
+        boolean overdue = effectiveStatus == PaymentStatus.OVERDUE;
+        boolean eligible = effectiveStatus != PaymentStatus.PAID && outstanding.compareTo(BigDecimal.ZERO) > 0;
+
+        return new InstallmentDto(
+                installment.getInstallmentId(),
+                installment.getInstallmentNumber(),
+                YearMonth.from(installment.getDueDate()),
+                installment.getDueDate(),
+                installment.getGracePeriodEndDate(),
+                installment.getScheduledAmount(),
+                effectivePenalty,
+                installment.getPaidAmount(),
+                outstanding,
+                effectiveStatus,
+                overdue,
+                eligible
+        );
+    }
+
+    private PaymentTransactionDto toTransactionDto(PremiumPayment payment) {
+        return new PaymentTransactionDto(
+                payment.getPaymentId(),
+                payment.getInstallment().getInstallmentId(),
+                payment.getInstallment().getInstallmentNumber(),
+                payment.getTransactionReference(),
+                payment.getPaymentDate(),
+                payment.getAmountPaid(),
+                payment.getPenaltyAmount(),
+                payment.getPaymentMethod(),
+                payment.getCreatedAt()
+        );
+    }
+
+    private String generateTransactionReference() {
+        Long seq = paymentRepository.nextTransactionSequence();
+        return "TXN-HD-%06d".formatted(seq);
+    }
+}
