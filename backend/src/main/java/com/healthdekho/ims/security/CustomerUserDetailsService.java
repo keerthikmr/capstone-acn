@@ -21,6 +21,7 @@ public class CustomerUserDetailsService implements UserDetailsService {
     @Transactional(readOnly = true)
     public UserDetails loadUserByUsername(String username) throws UsernameNotFoundException {
         Customer customer = customerRepository.findByEmailIgnoreCase(username.trim())
+                .filter(c -> c.getPasswordHash() != null && !c.getPasswordHash().isBlank())
                 .orElseThrow(() -> new UsernameNotFoundException("Customer not found for email: " + username));
         return new AuthenticatedUser(customer);
     }

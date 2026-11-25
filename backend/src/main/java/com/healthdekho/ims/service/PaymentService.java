@@ -43,15 +43,18 @@ public class PaymentService {
     private final CustomerPolicyRepository customerPolicyRepository;
     private final PremiumInstallmentRepository installmentRepository;
     private final PremiumPaymentRepository paymentRepository;
+    private final CustomerManagementService customerManagementService;
 
     public PaymentService(
             CustomerPolicyRepository customerPolicyRepository,
             PremiumInstallmentRepository installmentRepository,
-            PremiumPaymentRepository paymentRepository
+            PremiumPaymentRepository paymentRepository,
+            CustomerManagementService customerManagementService
     ) {
         this.customerPolicyRepository = customerPolicyRepository;
         this.installmentRepository = installmentRepository;
         this.paymentRepository = paymentRepository;
+        this.customerManagementService = customerManagementService;
     }
 
     @Transactional(readOnly = true)
@@ -79,22 +82,29 @@ public class PaymentService {
                 .collect(Collectors.toMap(PremiumInstallment::getInstallmentId, Function.identity()));
 
         Set<Long> seenInstallmentIds = new HashSet<>();
-        List<PaymentTransactionDto> createdTransactions = new ArrayList<>();
-
+        Map<Long, InstallmentPaymentRequestItem> requestedById = new java.util.LinkedHashMap<>();
         for (InstallmentPaymentRequestItem item : request.installments()) {
             if (!seenInstallmentIds.add(item.installmentId())) {
                 throw new BusinessValidationException(
                         "Duplicate installment selection detected for installment ID: " + item.installmentId());
             }
-
-            PremiumInstallment installment = installmentMap.get(item.installmentId());
-            if (installment == null) {
+            if (!installmentMap.containsKey(item.installmentId())) {
                 throw new ResourceNotFoundException(
                         "Installment ID %d does not belong to policy %s."
                                 .formatted(item.installmentId(), policy.getPolicyNumber())
                 );
             }
+            requestedById.put(item.installmentId(), item);
+        }
 
+        validateSequentialInstallmentOrder(allInstallments, requestedById, paymentDate);
+
+        List<PaymentTransactionDto> createdTransactions = new ArrayList<>();
+        for (PremiumInstallment installment : allInstallments) {
+            InstallmentPaymentRequestItem item = requestedById.get(installment.getInstallmentId());
+            if (item == null) {
+                continue;
+            }
             PaymentTransactionDto txDto = applyInstallmentPayment(
                     installment,
                     item.amount(),
@@ -114,6 +124,56 @@ public class PaymentService {
                 "Recorded %d premium payment transaction(s) for policy %s."
                         .formatted(createdTransactions.size(), policy.getPolicyNumber())
         );
+    }
+
+    private void validateSequentialInstallmentOrder(
+            List<PremiumInstallment> allInstallments,
+            Map<Long, InstallmentPaymentRequestItem> requestedById,
+            LocalDate paymentDate
+    ) {
+        Integer blockingInstallmentNumber = null;
+        boolean blockingIsPartial = false;
+
+        for (PremiumInstallment installment : allInstallments) {
+            if (installment.getPaymentStatus() == PaymentStatus.PAID) {
+                continue;
+            }
+
+            BigDecimal newlyAssessedPenalty = PremiumCalculationHelper.calculatePotentialPenalty(installment, paymentDate);
+            BigDecimal effectivePenalty = installment.getPenaltyAmount().add(newlyAssessedPenalty);
+            BigDecimal outstandingBeforePayment = installment.getScheduledAmount()
+                    .add(effectivePenalty)
+                    .subtract(installment.getPaidAmount())
+                    .max(BigDecimal.ZERO);
+
+            if (outstandingBeforePayment.compareTo(BigDecimal.ZERO) == 0) {
+                continue;
+            }
+
+            InstallmentPaymentRequestItem selectedItem = requestedById.get(installment.getInstallmentId());
+            if (selectedItem == null) {
+                if (blockingInstallmentNumber == null) {
+                    blockingInstallmentNumber = installment.getInstallmentNumber();
+                    blockingIsPartial = false;
+                }
+                continue;
+            }
+
+            if (blockingInstallmentNumber != null) {
+                String message = blockingIsPartial
+                        ? "Installment #%d must be paid in full before paying future installment #%d."
+                        : "Upcoming installment #%d must be paid before paying future installment #%d.";
+                throw new BusinessValidationException(
+                        message.formatted(blockingInstallmentNumber, installment.getInstallmentNumber())
+                );
+            }
+
+            BigDecimal amountToPay = selectedItem.amount() != null ? selectedItem.amount() : outstandingBeforePayment;
+            if (amountToPay.compareTo(outstandingBeforePayment) < 0) {
+                blockingInstallmentNumber = installment.getInstallmentNumber();
+                blockingIsPartial = true;
+            }
+        }
     }
 
     private PaymentTransactionDto applyInstallmentPayment(
@@ -210,7 +270,7 @@ public class PaymentService {
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Policy not found for identifier: " + policyNumber.trim()));
 
-        if (!user.isAdmin() && !policy.getCustomer().getCustomerId().equals(user.getCustomerId())) {
+        if (!customerManagementService.canAccessCustomer(user, policy.getCustomer())) {
             throw new AccessDeniedException("You are not authorized to access policy " + policy.getPolicyNumber());
         }
         return policy;
@@ -238,9 +298,9 @@ public class PaymentService {
                 policy.getPolicyId(),
                 policy.getPolicyNumber(),
                 policy.getCustomer().getFullName(),
-                policy.getProduct().getPolicyName(),
+                policy.getEffectivePolicyName(),
                 policy.getProduct().getPolicyType(),
-                policy.getProduct().getTermMonths(),
+                policy.getEffectiveTermMonths(),
                 policy.getStartDate(),
                 policy.getMaturityDate(),
                 policy.getStatus(),
@@ -248,6 +308,8 @@ public class PaymentService {
                 totalPenalty,
                 totalPaid,
                 totalRemaining,
+                policy.isCustomized(),
+                policy.getCustomizationSummary(),
                 installmentDtos,
                 paymentDtos
         );

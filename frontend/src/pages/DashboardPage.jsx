@@ -9,9 +9,12 @@ export default function DashboardPage() {
   const { user } = useAuth();
   const navigate = useNavigate();
 
+  const [customers, setCustomers] = useState([]);
+  const [selectedCustomerId, setSelectedCustomerId] = useState('');
   const [policies, setPolicies] = useState([]);
   const [availableProducts, setAvailableProducts] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadingProducts, setLoadingProducts] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -20,12 +23,23 @@ export default function DashboardPage() {
       setLoading(true);
       setError('');
       try {
-        const [policiesRes, productsRes] = await Promise.all([
+        const [policiesRes, customersRes] = await Promise.all([
           apiClient.get('/dashboard/policies'),
-          apiClient.get('/products/available'),
+          apiClient.get('/customers'),
         ]);
+        if (!active) return;
+
+        setPolicies(policiesRes.data);
+        setCustomers(customersRes.data);
+
+        const defaultCust = customersRes.data.find((c) => c.self) || customersRes.data[0];
+        const defaultId = defaultCust ? String(defaultCust.customerId) : '';
+        setSelectedCustomerId(defaultId);
+
+        const productsRes = await apiClient.get('/products/available', {
+          params: defaultId ? { customerId: defaultId } : undefined,
+        });
         if (active) {
-          setPolicies(policiesRes.data);
           setAvailableProducts(productsRes.data);
         }
       } catch (err) {
@@ -44,6 +58,22 @@ export default function DashboardPage() {
     };
   }, []);
 
+  const handleSelectedCustomerChange = async (nextId) => {
+    setSelectedCustomerId(nextId);
+    setLoadingProducts(true);
+    setError('');
+    try {
+      const res = await apiClient.get('/products/available', {
+        params: nextId ? { customerId: nextId } : undefined,
+      });
+      setAvailableProducts(res.data);
+    } catch (err) {
+      setError(extractErrorMessage(err, 'Unable to load available products for selected customer.'));
+    } finally {
+      setLoadingProducts(false);
+    }
+  };
+
   const totalCoverage = policies.reduce((sum, p) => sum + Number(p.sumInsured || 0), 0);
 
   return (
@@ -51,21 +81,28 @@ export default function DashboardPage() {
       <div className="page-header">
         <div>
           <h1>Welcome, {user?.fullName}</h1>
-          <p>Review your registered insurance policies and discover eligible HealthDekho plans.</p>
+          <p>Review registered insurance policies across your account and discover eligible HealthDekho plans.</p>
         </div>
         <div className="actions-row" style={{ marginTop: 0 }}>
+          <Link to="/policy-holders" className="btn btn-secondary">
+            Manage Policy Holders
+          </Link>
           <Link to="/recommendations" className="btn btn-primary">
             Get AI Policy Recommendations
           </Link>
         </div>
       </div>
 
-      {error && <div className="alert alert-error">{error}</div>}
+      {error && <div className="alert alert-error" role="alert">{error}</div>}
 
       <div className="stats-grid">
         <div className="stat-card">
           <div className="stat-label">Registered Policies</div>
           <div className="stat-value">{policies.length}</div>
+        </div>
+        <div className="stat-card">
+          <div className="stat-label">Policy Holders</div>
+          <div className="stat-value">{customers.length}</div>
         </div>
         <div className="stat-card">
           <div className="stat-label">Total Sum Insured</div>
@@ -94,6 +131,7 @@ export default function DashboardPage() {
               <thead>
                 <tr>
                   <th>Policy Identifier</th>
+                  <th>Customer</th>
                   <th>Policy Name</th>
                   <th>Policy Type</th>
                   <th>Policy Term</th>
@@ -110,7 +148,15 @@ export default function DashboardPage() {
                 {policies.map((policy) => (
                   <tr key={policy.policyId}>
                     <td><strong>{policy.policyNumber}</strong></td>
-                    <td>{policy.policyName}</td>
+                    <td>{policy.customerName}</td>
+                    <td>
+                      <div>{policy.policyName}</div>
+                      {policy.customized && (
+                        <small style={{ color: 'var(--primary-dark)', display: 'block' }}>
+                          Custom: {policy.customizationSummary}
+                        </small>
+                      )}
+                    </td>
                     <td><StatusBadge value={policy.policyType} /></td>
                     <td>{formatTerm(policy.termMonths)}</td>
                     <td>{policy.startDate}</td>
@@ -139,13 +185,38 @@ export default function DashboardPage() {
       <section className="card">
         <div className="card-header">
           <h2>Available Insurance Products</h2>
+          {customers.length > 0 && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <label htmlFor="dashboard-product-customer" style={{ fontSize: '0.85rem', fontWeight: 600 }}>
+                Checking availability for:
+              </label>
+              <select
+                id="dashboard-product-customer"
+                name="dashboardProductCustomer"
+                value={selectedCustomerId}
+                onChange={(e) => handleSelectedCustomerChange(e.target.value)}
+                style={{
+                  padding: '0.35rem 0.6rem',
+                  borderRadius: '6px',
+                  border: '1px solid var(--border)',
+                  background: '#fff',
+                }}
+              >
+                {customers.map((c) => (
+                  <option key={c.customerId} value={c.customerId}>
+                    {c.fullName}{c.self ? ' (Self)' : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
 
-        {loading ? (
+        {loading || loadingProducts ? (
           <p>Loading available insurance products...</p>
         ) : availableProducts.length === 0 ? (
           <div className="empty-state">
-            You have already registered for all currently available insurance products.
+            All currently available insurance products are already registered for the selected customer.
           </div>
         ) : (
           <div className="table-wrap">
@@ -178,7 +249,11 @@ export default function DashboardPage() {
                       <button
                         type="button"
                         className="btn btn-primary btn-sm"
-                        onClick={() => navigate(`/register-policy?productId=${product.productId}`)}
+                        onClick={() =>
+                          navigate(
+                            `/register-policy?productId=${product.productId}${selectedCustomerId ? `&customerId=${selectedCustomerId}` : ''}`
+                          )
+                        }
                       >
                         Register
                       </button>

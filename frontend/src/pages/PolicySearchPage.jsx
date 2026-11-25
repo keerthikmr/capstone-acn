@@ -160,7 +160,14 @@ export default function PolicySearchPage() {
                         <td><strong>{row.policyNumber}</strong></td>
                         <td>{row.customerName}</td>
                         <td>{row.dateOfBirth}</td>
-                        <td>{row.policyName}</td>
+                        <td>
+                          <div>{row.policyName}</div>
+                          {row.customized && (
+                            <small style={{ color: 'var(--primary-dark)', display: 'block' }}>
+                              Custom: {row.customizationSummary}
+                            </small>
+                          )}
+                        </td>
                         <td><StatusBadge value={row.policyType} /></td>
                         <td>{row.startDate}</td>
                         <td>{row.maturityDate}</td>

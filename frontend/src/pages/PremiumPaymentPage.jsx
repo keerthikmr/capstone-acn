@@ -33,6 +33,67 @@ function getProjectedInstallmentAmounts(inst, paymentDate) {
   };
 }
 
+function getInstallmentSelectionState(installments, selectedInstallments, paymentDate) {
+  const stateById = {};
+  let blockingInstallment = null;
+
+  for (const inst of installments) {
+    if (!inst.eligibleForPayment) {
+      stateById[inst.installmentId] = { canSelect: false, blockedBy: null };
+      continue;
+    }
+
+    const blockedBy = blockingInstallment;
+    const canSelect = blockedBy === null;
+    stateById[inst.installmentId] = { canSelect, blockedBy };
+
+    const { effectiveOutstanding } = getProjectedInstallmentAmounts(inst, paymentDate);
+    const rawAmount = selectedInstallments[inst.installmentId];
+    if (rawAmount === undefined) {
+      if (blockingInstallment === null) {
+        blockingInstallment = inst.installmentNumber;
+      }
+    } else {
+      const entered = Number(rawAmount);
+      if (Number.isNaN(entered) || entered + 0.0001 < effectiveOutstanding) {
+        if (blockingInstallment === null) {
+          blockingInstallment = inst.installmentNumber;
+        }
+      }
+    }
+  }
+
+  return stateById;
+}
+
+function pruneInvalidSelections(installments, nextSelected, paymentDate) {
+  const pruned = { ...nextSelected };
+  let allowSubsequent = true;
+
+  for (const inst of installments) {
+    if (!inst.eligibleForPayment) continue;
+
+    if (!allowSubsequent) {
+      delete pruned[inst.installmentId];
+      continue;
+    }
+
+    const rawAmount = pruned[inst.installmentId];
+    if (rawAmount === undefined) {
+      allowSubsequent = false;
+      continue;
+    }
+
+    const { effectiveOutstanding } = getProjectedInstallmentAmounts(inst, paymentDate);
+    const entered = Number(rawAmount);
+    if (Number.isNaN(entered) || entered + 0.0001 < effectiveOutstanding) {
+      allowSubsequent = false;
+    }
+  }
+
+  return pruned;
+}
+
 export default function PremiumPaymentPage() {
   const [searchParams] = useSearchParams();
   const initialPolicyNumber = searchParams.get('policyNumber') || '';
@@ -80,7 +141,18 @@ export default function PremiumPaymentPage() {
     fetchPolicyDetails(policyNumberInput);
   };
 
+  const selectionStateById = policyDetails
+    ? getInstallmentSelectionState(policyDetails.installments, selectedInstallments, paymentDate)
+    : {};
+
   const toggleInstallment = (inst) => {
+    const state = selectionStateById[inst.installmentId];
+    const isCurrentlySelected = selectedInstallments[inst.installmentId] !== undefined;
+    if (!isCurrentlySelected && !state?.canSelect) {
+      setError(`Upcoming installment #${state?.blockedBy} must be paid in full before selecting installment #${inst.installmentNumber}.`);
+      return;
+    }
+    setError('');
     const { effectiveOutstanding } = getProjectedInstallmentAmounts(inst, paymentDate);
     setSelectedInstallments((prev) => {
       const copy = { ...prev };
@@ -89,7 +161,7 @@ export default function PremiumPaymentPage() {
       } else {
         copy[inst.installmentId] = String(effectiveOutstanding);
       }
-      return copy;
+      return pruneInvalidSelections(policyDetails.installments, copy, paymentDate);
     });
   };
 
@@ -106,15 +178,20 @@ export default function PremiumPaymentPage() {
           updated[inst.installmentId] = newEffective;
         }
       }
-      return updated;
+      return pruneInvalidSelections(policyDetails.installments, updated, nextDate);
     });
   };
 
   const updateInstallmentAmount = (installmentId, value) => {
-    setSelectedInstallments((prev) => ({
-      ...prev,
-      [installmentId]: value,
-    }));
+    setSelectedInstallments((prev) => {
+      const updated = {
+        ...prev,
+        [installmentId]: value,
+      };
+      return policyDetails
+        ? pruneInvalidSelections(policyDetails.installments, updated, paymentDate)
+        : updated;
+    });
   };
 
   const handlePaySelected = async (e) => {
@@ -211,6 +288,11 @@ export default function PremiumPaymentPage() {
                 <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
                   {policyDetails.policyName} · {formatTerm(policyDetails.termMonths)}
                 </div>
+                {policyDetails.customized && (
+                  <div style={{ fontSize: '0.78rem', color: 'var(--primary-dark)', marginTop: '0.2rem' }}>
+                    Custom: {policyDetails.customizationSummary}
+                  </div>
+                )}
               </div>
 
               <div className="stat-card">
@@ -273,6 +355,11 @@ export default function PremiumPaymentPage() {
                   <tbody>
                     {policyDetails.installments.map((inst) => {
                       const isChecked = selectedInstallments[inst.installmentId] !== undefined;
+                      const selectionState = selectionStateById[inst.installmentId] || {
+                        canSelect: inst.eligibleForPayment,
+                        blockedBy: null,
+                      };
+                      const isCheckboxDisabled = !inst.eligibleForPayment || (!isChecked && !selectionState.canSelect);
                       const { projectedPenalty, effectivePenalty, effectiveOutstanding } =
                         getProjectedInstallmentAmounts(inst, paymentDate);
                       return (
@@ -283,7 +370,12 @@ export default function PremiumPaymentPage() {
                               name={`selectInst_${inst.installmentId}`}
                               type="checkbox"
                               aria-label={`Select installment ${inst.installmentNumber}`}
-                              disabled={!inst.eligibleForPayment}
+                              title={
+                                !isChecked && selectionState.blockedBy !== null
+                                  ? `Pay installment #${selectionState.blockedBy} first`
+                                  : undefined
+                              }
+                              disabled={isCheckboxDisabled}
                               checked={isChecked}
                               onChange={() => toggleInstallment(inst)}
                             />
@@ -306,24 +398,30 @@ export default function PremiumPaymentPage() {
                           <td><StatusBadge value={projectedPenalty > 0 ? 'OVERDUE' : inst.paymentStatus} /></td>
                           <td>
                             {inst.eligibleForPayment ? (
-                              <input
-                                id={`pay-amount-${inst.installmentId}`}
-                                name={`payAmount_${inst.installmentId}`}
-                                type="number"
-                                step="0.01"
-                                min="0.01"
-                                max={effectiveOutstanding}
-                                disabled={!isChecked}
-                                value={isChecked ? selectedInstallments[inst.installmentId] : ''}
-                                placeholder={String(effectiveOutstanding)}
-                                onChange={(e) => updateInstallmentAmount(inst.installmentId, e.target.value)}
-                                style={{
-                                  width: '120px',
-                                  padding: '0.35rem 0.5rem',
-                                  borderRadius: '6px',
-                                  border: '1px solid var(--border)',
-                                }}
-                              />
+                              selectionState.blockedBy !== null && !isChecked ? (
+                                <span style={{ color: 'var(--text-muted)', fontSize: '0.82rem' }}>
+                                  Pay #{selectionState.blockedBy} first
+                                </span>
+                              ) : (
+                                <input
+                                  id={`pay-amount-${inst.installmentId}`}
+                                  name={`payAmount_${inst.installmentId}`}
+                                  type="number"
+                                  step="0.01"
+                                  min="0.01"
+                                  max={effectiveOutstanding}
+                                  disabled={!isChecked}
+                                  value={isChecked ? selectedInstallments[inst.installmentId] : ''}
+                                  placeholder={String(effectiveOutstanding)}
+                                  onChange={(e) => updateInstallmentAmount(inst.installmentId, e.target.value)}
+                                  style={{
+                                    width: '120px',
+                                    padding: '0.35rem 0.5rem',
+                                    borderRadius: '6px',
+                                    border: '1px solid var(--border)',
+                                  }}
+                                />
+                              )
                             ) : (
                               <span style={{ color: 'var(--text-muted)' }}>Settled</span>
                             )}

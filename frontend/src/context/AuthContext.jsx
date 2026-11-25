@@ -60,8 +60,36 @@ export function AuthProvider({ children }) {
     setUser(null);
   };
 
+  const updateSelfSession = (updatedCustomer, refreshedToken) => {
+    if (refreshedToken) {
+      localStorage.setItem('hd_token', refreshedToken);
+      setToken(refreshedToken);
+    }
+    setUser((prev) => {
+      const next = {
+        ...(prev || {}),
+        fullName: updatedCustomer.fullName,
+        dateOfBirth: updatedCustomer.dateOfBirth,
+        phone: updatedCustomer.phone,
+        email: updatedCustomer.email,
+      };
+      localStorage.setItem('hd_user', JSON.stringify(next));
+      return next;
+    });
+  };
+
   return (
-    <AuthContext.Provider value={{ user, token, loading, isAuthenticated: Boolean(token && user), login, logout }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        token,
+        loading,
+        isAuthenticated: Boolean(token && user),
+        login,
+        logout,
+        updateSelfSession,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

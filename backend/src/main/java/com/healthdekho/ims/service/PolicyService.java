@@ -15,7 +15,6 @@ import com.healthdekho.ims.exception.DuplicatePolicyException;
 import com.healthdekho.ims.exception.ResourceNotFoundException;
 import com.healthdekho.ims.repository.AiRecommendationItemRepository;
 import com.healthdekho.ims.repository.CustomerPolicyRepository;
-import com.healthdekho.ims.repository.CustomerRepository;
 import com.healthdekho.ims.repository.InsuranceProductRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,34 +32,37 @@ import java.util.List;
 public class PolicyService {
 
     private final CustomerPolicyRepository customerPolicyRepository;
-    private final CustomerRepository customerRepository;
+    private final CustomerManagementService customerManagementService;
     private final InsuranceProductRepository productRepository;
     private final AiRecommendationItemRepository recommendationItemRepository;
+    private final CustomPolicyPricingService customPolicyPricingService;
 
     public PolicyService(
             CustomerPolicyRepository customerPolicyRepository,
-            CustomerRepository customerRepository,
+            CustomerManagementService customerManagementService,
             InsuranceProductRepository productRepository,
-            AiRecommendationItemRepository recommendationItemRepository
+            AiRecommendationItemRepository recommendationItemRepository,
+            CustomPolicyPricingService customPolicyPricingService
     ) {
         this.customerPolicyRepository = customerPolicyRepository;
-        this.customerRepository = customerRepository;
+        this.customerManagementService = customerManagementService;
         this.productRepository = productRepository;
         this.recommendationItemRepository = recommendationItemRepository;
+        this.customPolicyPricingService = customPolicyPricingService;
     }
 
     @Transactional(readOnly = true)
-    public List<CustomerPolicySummaryDto> getCustomerDashboardPolicies(Long customerId) {
-        return customerPolicyRepository.findByCustomerCustomerIdOrderByCreatedAtDesc(customerId)
+    public List<CustomerPolicySummaryDto> getCustomerDashboardPolicies(Long accountCustomerId) {
+        List<Long> authorizedIds = customerManagementService.getAuthorizedCustomerIds(accountCustomerId);
+        return customerPolicyRepository.findByCustomerCustomerIdInOrderByCreatedAtDesc(authorizedIds)
                 .stream()
                 .map(this::toSummaryDto)
                 .toList();
     }
 
     @Transactional
-    public PolicyRegistrationResponse registerPolicy(Long customerId, PolicyRegistrationRequest request) {
-        Customer customer = customerRepository.findById(customerId)
-                .orElseThrow(() -> new ResourceNotFoundException("Customer not found for ID: " + customerId));
+    public PolicyRegistrationResponse registerPolicy(Long accountCustomerId, PolicyRegistrationRequest request) {
+        Customer customer = customerManagementService.resolveTargetCustomer(accountCustomerId, request.customerId());
 
         InsuranceProduct product = productRepository.findByProductIdAndActiveTrue(request.productId())
                 .orElseThrow(() -> new ResourceNotFoundException(
@@ -74,11 +76,6 @@ public class PolicyService {
         }
 
         LocalDate startDate = request.startDate() != null ? request.startDate() : today;
-        LocalDate maturityDate = calculateMaturityDate(startDate, product.getTermMonths());
-        if (maturityDate.isBefore(startDate)) {
-            throw new BusinessValidationException("Policy maturity date cannot precede the start date.");
-        }
-
         int entryAge = Period.between(customer.getDateOfBirth(), startDate).getYears();
         if (entryAge < product.getMinEntryAge() || entryAge > product.getMaxEntryAge()) {
             throw new BusinessValidationException(
@@ -87,30 +84,67 @@ public class PolicyService {
             );
         }
 
-        if (customerPolicyRepository.existsByCustomerCustomerIdAndProductProductId(customerId, product.getProductId())) {
+        if (customerPolicyRepository.existsByCustomerCustomerIdAndProductProductId(customer.getCustomerId(), product.getProductId())) {
             throw new DuplicatePolicyException(
-                    "You have already registered for product %s (%s)."
-                            .formatted(product.getPolicyName(), product.getProductCode())
+                    "%s has already registered for product %s (%s)."
+                            .formatted(customer.getFullName(), product.getPolicyName(), product.getProductCode())
             );
         }
 
-        int monthsPerInstallment = product.getPremiumFrequency().monthsPerInstallment();
-        int installmentCount = Math.ceilDiv(product.getTermMonths(), monthsPerInstallment);
-        BigDecimal totalPremiumPayable = product.getPremiumAmount()
-                .multiply(BigDecimal.valueOf(installmentCount));
+        boolean customized = Boolean.TRUE.equals(request.customized());
+        CustomPolicyPricingService.ResolvedPolicySpec spec = customized
+                ? customPolicyPricingService.resolveCustom(product, entryAge, request.customization())
+                : customPolicyPricingService.resolvePreset(product);
+
+        if (customerPolicyRepository.existsByCustomerCustomerIdAndConfigurationSignature(
+                customer.getCustomerId(), spec.configurationSignature())) {
+            throw new DuplicatePolicyException(
+                    "%s already owns a policy with this configuration."
+                            .formatted(customer.getFullName())
+            );
+        }
+
+        LocalDate maturityDate = calculateMaturityDate(startDate, spec.termMonths());
+        if (maturityDate.isBefore(startDate)) {
+            throw new BusinessValidationException("Policy maturity date cannot precede the start date.");
+        }
 
         String policyNumber = generatePolicyNumber(startDate);
+        String resolvedPolicyName;
+        if (customized) {
+            if (spec.policyName() != null) {
+                if (customerPolicyRepository.existsByPolicyNameIgnoreCase(spec.policyName())) {
+                    throw new DuplicatePolicyException(
+                            "A custom policy named '%s' already exists. Please choose a unique policy name."
+                                    .formatted(spec.policyName())
+                    );
+                }
+                resolvedPolicyName = spec.policyName();
+            } else {
+                resolvedPolicyName = customPolicyPricingService.buildAutoCustomPolicyName(product, spec, policyNumber);
+            }
+        } else {
+            resolvedPolicyName = product.getPolicyName();
+        }
+
+        int monthsPerInstallment = spec.premiumFrequency().monthsPerInstallment();
+        int installmentCount = spec.installmentCount();
 
         CustomerPolicy policy = new CustomerPolicy();
         policy.setPolicyNumber(policyNumber);
+        policy.setPolicyName(resolvedPolicyName);
+        policy.setTermMonths(spec.termMonths());
+        policy.setCustomized(spec.customized());
+        policy.setCustomizationSummary(spec.customizationSummary());
+        policy.setConfigurationSignature(spec.configurationSignature());
         policy.setCustomer(customer);
         policy.setProduct(product);
         policy.setStartDate(startDate);
         policy.setMaturityDate(maturityDate);
-        policy.setPremiumFrequency(product.getPremiumFrequency());
-        policy.setPremiumAmount(product.getPremiumAmount());
-        policy.setSumInsured(product.getSumInsured());
-        policy.setTotalPremiumPayable(totalPremiumPayable);
+        policy.setPremiumFrequency(spec.premiumFrequency());
+        policy.setPremiumAmount(spec.installmentPremium());
+        policy.setSumInsured(spec.sumInsured());
+        policy.setTotalPremiumPayable(spec.totalPremiumPayable());
         policy.setStatus(PolicyStatus.ACTIVE);
 
         for (int index = 1; index <= installmentCount; index++) {
@@ -121,7 +155,7 @@ public class PolicyService {
             installment.setInstallmentNumber(index);
             installment.setDueDate(dueDate);
             installment.setGracePeriodEndDate(gracePeriodEndDate);
-            installment.setScheduledAmount(product.getPremiumAmount());
+            installment.setScheduledAmount(spec.installmentPremium());
             installment.setPenaltyAmount(BigDecimal.ZERO);
             installment.setPaidAmount(BigDecimal.ZERO);
             installment.setPaymentStatus(PaymentStatus.PENDING);
@@ -129,15 +163,15 @@ public class PolicyService {
         }
 
         CustomerPolicy savedPolicy = customerPolicyRepository.save(policy);
-        markRecommendationItemSelectedIfPresent(customerId, product.getProductId(), request.recommendationItemId());
+        markRecommendationItemSelectedIfPresent(accountCustomerId, product.getProductId(), request.recommendationItemId());
 
         return new PolicyRegistrationResponse(
                 savedPolicy.getPolicyId(),
                 savedPolicy.getPolicyNumber(),
                 customer.getFullName(),
-                product.getPolicyName(),
+                savedPolicy.getEffectivePolicyName(),
                 product.getPolicyType(),
-                product.getTermMonths(),
+                savedPolicy.getEffectiveTermMonths(),
                 savedPolicy.getStartDate(),
                 savedPolicy.getMaturityDate(),
                 savedPolicy.getPremiumFrequency(),
@@ -146,8 +180,10 @@ public class PolicyService {
                 savedPolicy.getTotalPremiumPayable(),
                 savedPolicy.getStatus(),
                 installmentCount,
-                "Policy %s registered successfully with %d scheduled installments."
-                        .formatted(savedPolicy.getPolicyNumber(), installmentCount)
+                savedPolicy.isCustomized(),
+                savedPolicy.getCustomizationSummary(),
+                "Policy %s (%s) registered successfully with %d scheduled installments."
+                        .formatted(savedPolicy.getPolicyNumber(), savedPolicy.getEffectivePolicyName(), installmentCount)
         );
     }
 
@@ -174,15 +210,16 @@ public class PolicyService {
     }
 
     private void markRecommendationItemSelectedIfPresent(
-            Long customerId,
+            Long accountCustomerId,
             Long productId,
             Long recommendationItemId
     ) {
         if (recommendationItemId == null) {
             return;
         }
+        List<Long> authorizedIds = customerManagementService.getAuthorizedCustomerIds(accountCustomerId);
         recommendationItemRepository
-                .findByRecommendationItemIdAndRecommendationRequestCustomerCustomerId(recommendationItemId, customerId)
+                .findByRecommendationItemIdAndRecommendationRequestCustomerCustomerIdIn(recommendationItemId, authorizedIds)
                 .filter(item -> item.getProduct().getProductId().equals(productId))
                 .ifPresent(item -> {
                     item.setSelectedForRegistration(true);
@@ -192,19 +229,24 @@ public class PolicyService {
 
     private CustomerPolicySummaryDto toSummaryDto(CustomerPolicy policy) {
         InsuranceProduct product = policy.getProduct();
+        Customer owner = policy.getCustomer();
         return new CustomerPolicySummaryDto(
                 policy.getPolicyId(),
                 policy.getPolicyNumber(),
-                product.getPolicyName(),
+                owner.getCustomerId(),
+                owner.getFullName(),
+                policy.getEffectivePolicyName(),
                 product.getPolicyType(),
-                product.getTermMonths(),
+                policy.getEffectiveTermMonths(),
                 policy.getStartDate(),
                 policy.getMaturityDate(),
                 policy.getPremiumFrequency(),
                 policy.getPremiumAmount(),
                 policy.getSumInsured(),
                 policy.getTotalPremiumPayable(),
-                policy.getStatus()
+                policy.getStatus(),
+                policy.isCustomized(),
+                policy.getCustomizationSummary()
         );
     }
 }

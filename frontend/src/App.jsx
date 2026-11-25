@@ -3,6 +3,7 @@ import { AuthProvider } from './context/AuthContext';
 import ProtectedRoute from './components/ProtectedRoute';
 import LoginPage from './pages/LoginPage';
 import DashboardPage from './pages/DashboardPage';
+import PolicyHoldersPage from './pages/PolicyHoldersPage';
 import RecommendationsPage from './pages/RecommendationsPage';
 import PolicyRegistrationPage from './pages/PolicyRegistrationPage';
 import PremiumPaymentPage from './pages/PremiumPaymentPage';
@@ -16,6 +17,7 @@ export default function App() {
           <Route path="/login" element={<LoginPage />} />
           <Route element={<ProtectedRoute />}>
             <Route path="/dashboard" element={<DashboardPage />} />
+            <Route path="/policy-holders" element={<PolicyHoldersPage />} />
             <Route path="/recommendations" element={<RecommendationsPage />} />
             <Route path="/register-policy" element={<PolicyRegistrationPage />} />
             <Route path="/payments" element={<PremiumPaymentPage />} />

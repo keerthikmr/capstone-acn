@@ -21,6 +21,8 @@ public record PolicyPaymentDetailsDto(
         BigDecimal totalPenaltyAmount,
         BigDecimal totalPremiumPaid,
         BigDecimal totalRemainingAmount,
+        boolean customized,
+        String customizationSummary,
         List<InstallmentDto> installments,
         List<PaymentTransactionDto> paymentHistory
 ) {

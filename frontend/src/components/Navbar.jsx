@@ -21,6 +21,9 @@ export default function Navbar() {
         <NavLink to="/dashboard" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
           Dashboard
         </NavLink>
+        <NavLink to="/policy-holders" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
+          Policy Holders
+        </NavLink>
         <NavLink to="/recommendations" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
           AI Advisor
         </NavLink>

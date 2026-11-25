@@ -131,7 +131,11 @@ public class PolicySearchService {
 
             List<Predicate> predicates = new ArrayList<>();
             if (!user.isAdmin()) {
-                predicates.add(cb.equal(customerJoin.get("customerId"), user.getCustomerId()));
+                Join<Customer, Customer> managerJoin = customerJoin.join("managedBy", JoinType.LEFT);
+                predicates.add(cb.or(
+                        cb.equal(customerJoin.get("customerId"), user.getCustomerId()),
+                        cb.equal(managerJoin.get("customerId"), user.getCustomerId())
+                ));
             }
             if (policyNumber != null) {
                 predicates.add(cb.equal(cb.lower(root.get("policyNumber")), policyNumber.toLowerCase()));
@@ -164,14 +168,16 @@ public class PolicySearchService {
                 policy.getPolicyNumber(),
                 policy.getCustomer().getFullName(),
                 policy.getCustomer().getDateOfBirth(),
-                policy.getProduct().getPolicyName(),
+                policy.getEffectivePolicyName(),
                 policy.getProduct().getPolicyType(),
                 policy.getStartDate(),
                 policy.getMaturityDate(),
                 policy.getTotalPremiumPayable(),
                 paymentStatus,
                 totalPaid,
-                remaining
+                remaining,
+                policy.isCustomized(),
+                policy.getCustomizationSummary()
         );
     }
 

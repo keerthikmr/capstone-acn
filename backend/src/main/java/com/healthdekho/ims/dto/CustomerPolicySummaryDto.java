@@ -10,6 +10,8 @@ import java.time.LocalDate;
 public record CustomerPolicySummaryDto(
         Long policyId,
         String policyNumber,
+        Long customerId,
+        String customerName,
         String policyName,
         PolicyType policyType,
         Integer termMonths,
@@ -19,6 +21,8 @@ public record CustomerPolicySummaryDto(
         BigDecimal premiumAmount,
         BigDecimal sumInsured,
         BigDecimal totalPremiumPayable,
-        PolicyStatus status
+        PolicyStatus status,
+        boolean customized,
+        String customizationSummary
 ) {
 }

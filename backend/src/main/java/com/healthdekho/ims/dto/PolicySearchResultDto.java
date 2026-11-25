@@ -18,6 +18,8 @@ public record PolicySearchResultDto(
         BigDecimal totalPremiumPayable,
         PaymentStatus premiumPaymentStatus,
         BigDecimal totalPremiumPaid,
-        BigDecimal remainingPremium
+        BigDecimal remainingPremium,
+        boolean customized,
+        String customizationSummary
 ) {
 }

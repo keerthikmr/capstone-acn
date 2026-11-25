@@ -30,7 +30,7 @@ import java.util.stream.Collectors;
 @Service
 public class RecommendationService {
 
-    private final CustomerRepository customerRepository;
+    private final CustomerManagementService customerManagementService;
     private final InsuranceProductRepository productRepository;
     private final CustomerPolicyRepository customerPolicyRepository;
     private final AiRecommendationRequestRepository recommendationRequestRepository;
@@ -39,7 +39,7 @@ public class RecommendationService {
     private final String promptVersion;
 
     public RecommendationService(
-            CustomerRepository customerRepository,
+            CustomerManagementService customerManagementService,
             InsuranceProductRepository productRepository,
             CustomerPolicyRepository customerPolicyRepository,
             AiRecommendationRequestRepository recommendationRequestRepository,
@@ -47,7 +47,7 @@ public class RecommendationService {
             @Value("${app.ai.model-version:deployment-v1}") String modelVersion,
             @Value("${app.ai.prompt-version:rec-v1}") String promptVersion
     ) {
-        this.customerRepository = customerRepository;
+        this.customerManagementService = customerManagementService;
         this.productRepository = productRepository;
         this.customerPolicyRepository = customerPolicyRepository;
         this.recommendationRequestRepository = recommendationRequestRepository;
@@ -57,9 +57,8 @@ public class RecommendationService {
     }
 
     @Transactional
-    public RecommendationResponseDto generateRecommendations(Long customerId, RecommendationRequestDto request) {
-        Customer customer = customerRepository.findById(customerId)
-                .orElseThrow(() -> new ResourceNotFoundException("Customer not found for ID: " + customerId));
+    public RecommendationResponseDto generateRecommendations(Long accountCustomerId, RecommendationRequestDto request) {
+        Customer customer = customerManagementService.resolveTargetCustomer(accountCustomerId, request.customerId());
 
         LocalDate effectiveDob = request.dateOfBirth() != null
                 ? request.dateOfBirth()
@@ -73,7 +72,7 @@ public class RecommendationService {
         int calculatedAge = Period.between(effectiveDob, today).getYears();
 
         Set<Long> registeredProductIds = customerPolicyRepository
-                .findByCustomerCustomerIdOrderByCreatedAtDesc(customerId)
+                .findByCustomerCustomerIdOrderByCreatedAtDesc(customer.getCustomerId())
                 .stream()
                 .map(policy -> policy.getProduct().getProductId())
                 .collect(Collectors.toSet());
@@ -120,8 +119,9 @@ public class RecommendationService {
     }
 
     @Transactional(readOnly = true)
-    public List<RecommendationResponseDto> getRecommendationHistory(Long customerId) {
-        return recommendationRequestRepository.findByCustomerCustomerIdOrderByRequestedAtDesc(customerId)
+    public List<RecommendationResponseDto> getRecommendationHistory(Long accountCustomerId) {
+        List<Long> authorizedIds = customerManagementService.getAuthorizedCustomerIds(accountCustomerId);
+        return recommendationRequestRepository.findByCustomerCustomerIdInOrderByRequestedAtDesc(authorizedIds)
                 .stream()
                 .map(this::toResponseDto)
                 .toList();
@@ -151,6 +151,8 @@ public class RecommendationService {
 
         return new RecommendationResponseDto(
                 entity.getRecommendationRequestId(),
+                entity.getCustomer().getCustomerId(),
+                entity.getCustomer().getFullName(),
                 entity.getCalculatedAge(),
                 entity.getInsuranceGoals(),
                 entity.getPreferredTerm(),

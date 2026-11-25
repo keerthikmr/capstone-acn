@@ -7,6 +7,8 @@ import java.util.List;
 
 public record RecommendationResponseDto(
         Long recommendationRequestId,
+        Long customerId,
+        String customerName,
         Integer calculatedAge,
         String insuranceGoals,
         String preferredTerm,

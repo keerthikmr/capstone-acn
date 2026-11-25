@@ -9,6 +9,8 @@ export default function RecommendationsPage() {
   const { user } = useAuth();
   const navigate = useNavigate();
 
+  const [customers, setCustomers] = useState([]);
+  const [selectedCustomerId, setSelectedCustomerId] = useState('');
   const [dateOfBirth, setDateOfBirth] = useState(user?.dateOfBirth || '');
   const [insuranceGoals, setInsuranceGoals] = useState('');
   const [preferredTerm, setPreferredTerm] = useState('');
@@ -26,14 +28,24 @@ export default function RecommendationsPage() {
 
   useEffect(() => {
     let active = true;
-    async function loadHistory() {
+    async function loadInitial() {
       try {
-        const res = await apiClient.get('/recommendations');
-        if (active) {
-          setHistory(res.data);
-          if (res.data.length > 0) {
-            setLatestResult(res.data[0]);
-          }
+        const [historyRes, customersRes] = await Promise.all([
+          apiClient.get('/recommendations'),
+          apiClient.get('/customers'),
+        ]);
+        if (!active) return;
+
+        setHistory(historyRes.data);
+        if (historyRes.data.length > 0) {
+          setLatestResult(historyRes.data[0]);
+        }
+
+        setCustomers(customersRes.data);
+        const selfCustomer = customersRes.data.find((c) => c.self) || customersRes.data[0];
+        if (selfCustomer) {
+          setSelectedCustomerId(String(selfCustomer.customerId));
+          setDateOfBirth(selfCustomer.dateOfBirth);
         }
       } catch (err) {
         if (active) {
@@ -45,11 +57,19 @@ export default function RecommendationsPage() {
         }
       }
     }
-    loadHistory();
+    loadInitial();
     return () => {
       active = false;
     };
   }, []);
+
+  const handleCustomerChange = (nextId) => {
+    setSelectedCustomerId(nextId);
+    const match = customers.find((c) => String(c.customerId) === String(nextId));
+    if (match?.dateOfBirth) {
+      setDateOfBirth(match.dateOfBirth);
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -67,6 +87,7 @@ export default function RecommendationsPage() {
         insuranceGoals: insuranceGoals.trim() || null,
         preferredTerm: preferredTerm.trim() || null,
         preferredPolicyType: preferredPolicyType || null,
+        customerId: selectedCustomerId ? Number(selectedCustomerId) : null,
       };
       const res = await apiClient.post('/recommendations', payload);
       setLatestResult(res.data);
@@ -85,7 +106,7 @@ export default function RecommendationsPage() {
           <h1>AI Insurance Policy Advisor</h1>
           <p>
             Generate personalized policy recommendations powered by Spring AI, restricted exclusively to
-            eligible plans you have not already registered for.
+            eligible plans the selected customer has not already registered for.
           </p>
         </div>
       </div>
@@ -106,6 +127,24 @@ export default function RecommendationsPage() {
 
         <form onSubmit={handleSubmit} noValidate>
           <div className="form-grid">
+            {customers.length > 0 && (
+              <div className="form-field">
+                <label htmlFor="rec-customer">Recommend For Customer</label>
+                <select
+                  id="rec-customer"
+                  name="customerId"
+                  value={selectedCustomerId}
+                  onChange={(e) => handleCustomerChange(e.target.value)}
+                >
+                  {customers.map((c) => (
+                    <option key={c.customerId} value={c.customerId}>
+                      {c.fullName}{c.self ? ' (Self)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
             <div className="form-field">
               <label htmlFor="rec-dob">Date of Birth</label>
               <input
@@ -122,6 +161,7 @@ export default function RecommendationsPage() {
               <label htmlFor="rec-type">Preferred Insurance Type</label>
               <select
                 id="rec-type"
+                name="preferredPolicyType"
                 value={preferredPolicyType}
                 onChange={(e) => setPreferredPolicyType(e.target.value)}
               >
@@ -136,6 +176,7 @@ export default function RecommendationsPage() {
               <label htmlFor="rec-term">Preferred Policy Term</label>
               <input
                 id="rec-term"
+                name="preferredTerm"
                 type="text"
                 placeholder="e.g., 10 years, 20 years, 12 months"
                 value={preferredTerm}
@@ -147,6 +188,7 @@ export default function RecommendationsPage() {
               <label htmlFor="rec-goals">Insurance Goals & Priorities</label>
               <textarea
                 id="rec-goals"
+                name="insuranceGoals"
                 rows="3"
                 placeholder="e.g., Family income protection, hospital & critical illness cover, or long-term savings"
                 value={insuranceGoals}
@@ -169,14 +211,15 @@ export default function RecommendationsPage() {
             <div>
               <h2>Recommended Insurance Products</h2>
               <small style={{ color: 'var(--text-muted)' }}>
-                Age evaluated: {latestResult.calculatedAge} yrs · Model: {latestResult.modelName} ({latestResult.modelVersion})
+                Customer: {latestResult.customerName} · Age evaluated: {latestResult.calculatedAge} yrs · Model:{' '}
+                {latestResult.modelName} ({latestResult.modelVersion})
               </small>
             </div>
           </div>
 
           {latestResult.recommendations.length === 0 ? (
             <div className="empty-state">
-              No eligible unregistered insurance products match your entry age right now.
+              No eligible unregistered insurance products match this customer&apos;s entry age right now.
             </div>
           ) : (
             <div className="table-wrap">
@@ -216,7 +259,9 @@ export default function RecommendationsPage() {
                             className="btn btn-primary btn-sm"
                             onClick={() =>
                               navigate(
-                                `/register-policy?productId=${item.productId}&recommendationItemId=${item.recommendationItemId}`
+                                `/register-policy?productId=${item.productId}&recommendationItemId=${item.recommendationItemId}${
+                                  latestResult.customerId ? `&customerId=${latestResult.customerId}` : ''
+                                }`
                               )
                             }
                           >
@@ -243,6 +288,7 @@ export default function RecommendationsPage() {
               <thead>
                 <tr>
                   <th>Request ID</th>
+                  <th>Customer</th>
                   <th>Age</th>
                   <th>Preferred Type</th>
                   <th>Preferred Term</th>
@@ -258,6 +304,7 @@ export default function RecommendationsPage() {
                     onClick={() => setLatestResult(req)}
                   >
                     <td>#{req.recommendationRequestId}</td>
+                    <td>{req.customerName}</td>
                     <td>{req.calculatedAge}</td>
                     <td>{req.preferredPolicyType || 'ANY'}</td>
                     <td>{req.preferredTerm || '-'}</td>
