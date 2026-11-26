@@ -6,7 +6,9 @@ import com.healthdekho.ims.dto.ManagedCustomerDto;
 import com.healthdekho.ims.dto.UpdateCustomerResponse;
 import com.healthdekho.ims.dto.UpdateManagedCustomerRequest;
 import com.healthdekho.ims.entity.Customer;
+import com.healthdekho.ims.entity.CustomerPolicy;
 import com.healthdekho.ims.entity.CustomerStatus;
+import com.healthdekho.ims.entity.PolicyStatus;
 import com.healthdekho.ims.entity.Role;
 import com.healthdekho.ims.exception.BusinessValidationException;
 import com.healthdekho.ims.exception.DuplicateCustomerException;
@@ -14,6 +16,7 @@ import com.healthdekho.ims.exception.ResourceNotFoundException;
 import com.healthdekho.ims.repository.AiRecommendationRequestRepository;
 import com.healthdekho.ims.repository.CustomerPolicyRepository;
 import com.healthdekho.ims.repository.CustomerRepository;
+import com.healthdekho.ims.repository.InsuranceClaimRepository;
 import com.healthdekho.ims.security.AuthenticatedUser;
 import com.healthdekho.ims.security.JwtService;
 import org.springframework.security.access.AccessDeniedException;
@@ -35,17 +38,20 @@ public class CustomerManagementService {
     private final CustomerRepository customerRepository;
     private final CustomerPolicyRepository customerPolicyRepository;
     private final AiRecommendationRequestRepository recommendationRequestRepository;
+    private final InsuranceClaimRepository claimRepository;
     private final JwtService jwtService;
 
     public CustomerManagementService(
             CustomerRepository customerRepository,
             CustomerPolicyRepository customerPolicyRepository,
             AiRecommendationRequestRepository recommendationRequestRepository,
+            InsuranceClaimRepository claimRepository,
             JwtService jwtService
     ) {
         this.customerRepository = customerRepository;
         this.customerPolicyRepository = customerPolicyRepository;
         this.recommendationRequestRepository = recommendationRequestRepository;
+        this.claimRepository = claimRepository;
         this.jwtService = jwtService;
     }
 
@@ -70,7 +76,9 @@ public class CustomerManagementService {
             return accountHolder;
         }
         Customer target = loadCustomer(requestedCustomerId);
-        if (target.getManagedBy() == null || !target.getManagedBy().getCustomerId().equals(accountCustomerId)) {
+        if (target.getStatus() != CustomerStatus.ACTIVE
+                || target.getManagedBy() == null
+                || !target.getManagedBy().getCustomerId().equals(accountCustomerId)) {
             throw new AccessDeniedException(
                     "You are not authorized to manage customer ID: " + requestedCustomerId
             );
@@ -208,37 +216,45 @@ public class CustomerManagementService {
         boolean isSelf = target.getCustomerId().equals(accountCustomerId);
 
         if (isSelf) {
-            List<Customer> dependents = customerRepository.findByManagedByCustomerIdOrderByCustomerIdAsc(accountCustomerId);
+            List<Customer> dependents = customerRepository
+                    .findByManagedByCustomerIdAndStatusOrderByCustomerIdAsc(accountCustomerId, CustomerStatus.ACTIVE);
             if (!dependents.isEmpty()) {
                 throw new BusinessValidationException(
                         "Please remove all managed customers before removing your account."
                 );
             }
+        }
 
-            boolean hasPolicies = !customerPolicyRepository
-                    .findByCustomerCustomerIdOrderByCreatedAtDesc(accountCustomerId)
-                    .isEmpty();
-
-            if (hasPolicies) {
-                target.setStatus(CustomerStatus.INACTIVE);
-                customerRepository.save(target);
-            } else {
-                recommendationRequestRepository.deleteByCustomerCustomerId(accountCustomerId);
-                customerRepository.delete(target);
-            }
-            return new DeleteCustomerResponse(
-                    accountCustomerId,
-                    true,
-                    "Account '%s' has been removed.".formatted(target.getFullName())
+        List<CustomerPolicy> activePolicies = customerPolicyRepository
+                .findByCustomerCustomerIdAndStatusNotOrderByCreatedAtDesc(
+                        target.getCustomerId(),
+                        PolicyStatus.CANCELLED
+                );
+        if (!activePolicies.isEmpty()) {
+            String policySummary = activePolicies.stream()
+                    .map(p -> "%s (%s)".formatted(p.getPolicyNumber(), p.getEffectivePolicyName()))
+                    .reduce((a, b) -> a + ", " + b)
+                    .orElse("");
+            throw new BusinessValidationException(
+                    "Cannot remove '%s' because they still have registered policy/policies: %s. Please de-register from those policies first."
+                            .formatted(target.getFullName(), policySummary)
             );
         }
 
-        boolean hasPolicies = !customerPolicyRepository
+        boolean hasAnyHistoricalPolicy = !customerPolicyRepository
                 .findByCustomerCustomerIdOrderByCreatedAtDesc(target.getCustomerId())
                 .isEmpty();
-        if (hasPolicies) {
-            throw new BusinessValidationException(
-                    "Cannot remove '%s' because they have registered insurance policies.".formatted(target.getFullName())
+        boolean hasClaims = claimRepository.existsByCustomerCustomerId(target.getCustomerId());
+
+        if (hasAnyHistoricalPolicy || hasClaims) {
+            target.setStatus(CustomerStatus.INACTIVE);
+            customerRepository.save(target);
+            return new DeleteCustomerResponse(
+                    target.getCustomerId(),
+                    isSelf,
+                    isSelf
+                            ? "Account '%s' has been deactivated (historical cancelled policies preserved).".formatted(target.getFullName())
+                            : "Removed '%s' from active policy holders (historical cancelled policies/claims preserved).".formatted(target.getFullName())
             );
         }
 
@@ -246,8 +262,10 @@ public class CustomerManagementService {
         customerRepository.delete(target);
         return new DeleteCustomerResponse(
                 target.getCustomerId(),
-                false,
-                "Removed customer '%s'.".formatted(target.getFullName())
+                isSelf,
+                isSelf
+                        ? "Account '%s' has been removed.".formatted(target.getFullName())
+                        : "Removed customer '%s'.".formatted(target.getFullName())
         );
     }
 
@@ -255,7 +273,10 @@ public class CustomerManagementService {
         Customer accountHolder = loadCustomer(accountCustomerId);
         List<Customer> all = new ArrayList<>();
         all.add(accountHolder);
-        all.addAll(customerRepository.findByManagedByCustomerIdOrderByCustomerIdAsc(accountCustomerId));
+        all.addAll(customerRepository.findByManagedByCustomerIdAndStatusOrderByCustomerIdAsc(
+                accountCustomerId,
+                CustomerStatus.ACTIVE
+        ));
         return all;
     }
 

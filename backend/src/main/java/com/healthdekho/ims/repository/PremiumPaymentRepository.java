@@ -12,6 +12,8 @@ public interface PremiumPaymentRepository extends JpaRepository<PremiumPayment, 
     @EntityGraph(attributePaths = {"installment"})
     List<PremiumPayment> findByInstallmentPolicyPolicyIdOrderByPaymentDateDescPaymentIdDesc(Long policyId);
 
+    boolean existsByInstallmentPolicyPolicyId(Long policyId);
+
     @Query(value = "SELECT nextval('payment_txn_seq')", nativeQuery = true)
     Long nextTransactionSequence();
 }

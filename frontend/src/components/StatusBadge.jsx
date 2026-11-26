@@ -21,6 +21,7 @@ export default function StatusBadge({ value }) {
     'PENDING_REVIEW',
     'PENDING_DOCUMENTS',
     'UNVERIFIED',
+    'IN_GRACE',
   ].includes(normalized)) {
     cls = 'badge-warning';
   } else if ([
@@ -33,9 +34,10 @@ export default function StatusBadge({ value }) {
     'INVALID',
     'NOT_AVAILABLE',
     'DEFAULT_DETECTED',
+    'PAST_GRACE',
   ].includes(normalized)) {
     cls = 'badge-danger';
-  } else if (['TERM', 'HEALTH', 'SAVINGS'].includes(normalized)) {
+  } else if (['TERM', 'HEALTH', 'SAVINGS', 'UPCOMING_DUE', 'MATURITY_SOON'].includes(normalized)) {
     cls = 'badge-info';
   }
 

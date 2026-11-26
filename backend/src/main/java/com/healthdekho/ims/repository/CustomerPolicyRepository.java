@@ -1,6 +1,7 @@
 package com.healthdekho.ims.repository;
 
 import com.healthdekho.ims.entity.CustomerPolicy;
+import com.healthdekho.ims.entity.PolicyStatus;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
@@ -18,6 +19,12 @@ public interface CustomerPolicyRepository
 
     @EntityGraph(attributePaths = {"product", "customer"})
     List<CustomerPolicy> findByCustomerCustomerIdInOrderByCreatedAtDesc(Collection<Long> customerIds);
+
+    @EntityGraph(attributePaths = {"product", "customer"})
+    List<CustomerPolicy> findByCustomerCustomerIdAndStatusNotOrderByCreatedAtDesc(
+            Long customerId,
+            PolicyStatus status
+    );
 
     @EntityGraph(attributePaths = {"product", "customer"})
     Optional<CustomerPolicy> findByPolicyNumberIgnoreCase(String policyNumber);

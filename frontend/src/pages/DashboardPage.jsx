@@ -12,6 +12,8 @@ export default function DashboardPage() {
   const [customers, setCustomers] = useState([]);
   const [selectedCustomerId, setSelectedCustomerId] = useState('');
   const [policies, setPolicies] = useState([]);
+  const [timeline, setTimeline] = useState(null);
+  const [timelineFilter, setTimelineFilter] = useState('ALL');
   const [availableProducts, setAvailableProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadingProducts, setLoadingProducts] = useState(false);
@@ -23,14 +25,16 @@ export default function DashboardPage() {
       setLoading(true);
       setError('');
       try {
-        const [policiesRes, customersRes] = await Promise.all([
+        const [policiesRes, customersRes, timelineRes] = await Promise.all([
           apiClient.get('/dashboard/policies'),
           apiClient.get('/customers'),
+          apiClient.get('/dashboard/timeline'),
         ]);
         if (!active) return;
 
         setPolicies(policiesRes.data);
         setCustomers(customersRes.data);
+        setTimeline(timelineRes.data);
 
         const defaultCust = customersRes.data.find((c) => c.self) || customersRes.data[0];
         const defaultId = defaultCust ? String(defaultCust.customerId) : '';
@@ -74,7 +78,14 @@ export default function DashboardPage() {
     }
   };
 
-  const totalCoverage = policies.reduce((sum, p) => sum + Number(p.sumInsured || 0), 0);
+  const totalCoverage = policies
+    .filter((p) => p.status !== 'CANCELLED')
+    .reduce((sum, p) => sum + Number(p.sumInsured || 0), 0);
+
+  const filteredTimelineItems = (timeline?.items || []).filter((item) => {
+    if (timelineFilter === 'ALL') return true;
+    return item.stage === timelineFilter;
+  });
 
   return (
     <div>
@@ -113,6 +124,116 @@ export default function DashboardPage() {
           <div className="stat-value">{availableProducts.length}</div>
         </div>
       </div>
+
+      {!loading && timeline && (
+        <section className="card">
+          <div className="card-header">
+            <div>
+              <h2>Policy &amp; Payment Alerts &amp; Timeline</h2>
+              <small style={{ color: 'var(--text-muted)' }}>
+                Upcoming dues (next 30 days), active grace-period deadlines, and past-grace 10% late-penalty alerts as of{' '}
+                {timeline.asOfDate}.
+              </small>
+            </div>
+            <div className="actions-row" style={{ marginTop: 0, gap: '0.4rem' }}>
+              <button
+                type="button"
+                className={`btn btn-sm ${timelineFilter === 'ALL' ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => setTimelineFilter('ALL')}
+              >
+                All ({timeline.items.length})
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${timelineFilter === 'PAST_GRACE' ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => setTimelineFilter('PAST_GRACE')}
+              >
+                Past Grace / 10% Penalty ({timeline.pastGraceCount})
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${timelineFilter === 'IN_GRACE' ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => setTimelineFilter('IN_GRACE')}
+              >
+                In Grace Period ({timeline.inGraceCount})
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${timelineFilter === 'UPCOMING_DUE' ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => setTimelineFilter('UPCOMING_DUE')}
+              >
+                Upcoming Due ({timeline.upcomingDueCount})
+              </button>
+            </div>
+          </div>
+
+          {filteredTimelineItems.length === 0 ? (
+            <div className="empty-state" style={{ padding: '1.25rem 1rem' }}>
+              {timeline.items.length === 0
+                ? 'No urgent payment deadlines, grace-period warnings, or policy maturity alerts right now.'
+                : 'No timeline alerts match the selected filter.'}
+            </div>
+          ) : (
+            <div className="timeline-list">
+              {filteredTimelineItems.map((item) => {
+                const variantClass =
+                  item.severity === 'DANGER'
+                    ? 'danger'
+                    : item.severity === 'WARNING'
+                      ? 'warning'
+                      : 'info';
+                return (
+                  <div key={item.id} className={`timeline-item ${variantClass}`}>
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                        <strong>{item.title}</strong>
+                        <StatusBadge value={item.stage} />
+                      </div>
+                      <div style={{ fontSize: '0.88rem', marginTop: '0.2rem' }}>
+                        <strong>{item.policyNumber}</strong> ({item.policyName}) · Holder: {item.customerName}
+                      </div>
+                      <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)', marginTop: '0.15rem' }}>
+                        {item.detail}
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                      <div style={{ textAlign: 'right' }}>
+                        <div style={{ fontWeight: 700 }}>{formatCurrency(item.amountDue)}</div>
+                        {Number(item.penaltyAmount) > 0 && (
+                          <small style={{ color: 'var(--danger)' }}>
+                            Incl. {formatCurrency(item.penaltyAmount)} (10% fee)
+                          </small>
+                        )}
+                      </div>
+                      {item.category === 'PAYMENT' ? (
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={() =>
+                            navigate(`/payments?policyNumber=${encodeURIComponent(item.policyNumber)}`)
+                          }
+                        >
+                          Pay Now
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() =>
+                            navigate(`/claims?policyNumber=${encodeURIComponent(item.policyNumber)}`)
+                          }
+                        >
+                          View Policy
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
 
       <section className="card">
         <div className="card-header">

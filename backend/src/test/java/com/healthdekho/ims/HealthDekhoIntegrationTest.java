@@ -946,6 +946,165 @@ class HealthDekhoIntegrationTest {
                 .andExpect(jsonPath("$.claimStatus", is("APPROVED")));
     }
 
+    @Test
+    void policyDeregistrationCustomerRemovalCrossCheckAndDashboardTimelineWorkEndToEnd() throws Exception {
+        String aaravToken = loginAs("aarav.sharma@example.com");
+
+        // 1. Create dependent with unpaid policy -> removal blocked with policy list -> deregister (DELETED) -> removal succeeds
+        MvcResult dep1Res = mockMvc.perform(post("/api/customers")
+                        .header("Authorization", "Bearer " + aaravToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new CreateManagedCustomerRequest(
+                                "Riya Sharma",
+                                LocalDate.of(1998, 7, 15),
+                                "9876501881",
+                                null
+                        ))))
+                .andExpect(status().isCreated())
+                .andReturn();
+        long riyaId = objectMapper.readTree(dep1Res.getResponse().getContentAsString()).get("customerId").asLong();
+
+        MvcResult riyaPolRes = mockMvc.perform(post("/api/policies")
+                        .header("Authorization", "Bearer " + aaravToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new PolicyRegistrationRequest(
+                                2002L,
+                                LocalDate.now().minusDays(45),
+                                null,
+                                riyaId
+                        ))))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String riyaPolicyNumber = objectMapper.readTree(riyaPolRes.getResponse().getContentAsString())
+                .get("policyNumber").asText();
+
+        // Dashboard timeline should flag Riya's backdated policy (45 days old -> > 1 month grace period -> PAST_GRACE with 10% penalty)
+        mockMvc.perform(get("/api/dashboard/timeline")
+                        .header("Authorization", "Bearer " + aaravToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.pastGraceCount", greaterThan(0)))
+                .andExpect(jsonPath("$.items[?(@.policyNumber=='" + riyaPolicyNumber + "')].stage", hasItem("PAST_GRACE")));
+
+        // Removing Riya while policy is active fails with clear policy cross-check message
+        mockMvc.perform(delete("/api/customers/" + riyaId)
+                        .header("Authorization", "Bearer " + aaravToken))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message", containsString(riyaPolicyNumber)))
+                .andExpect(jsonPath("$.message", containsString("de-register")));
+
+        // De-register unpaid/unclaimed policy -> hard-deleted (DELETED)
+        mockMvc.perform(post("/api/policies/" + riyaPolicyNumber + "/deregister")
+                        .header("Authorization", "Bearer " + aaravToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.action", is("DELETED")));
+
+        // Removing Riya now succeeds
+        mockMvc.perform(delete("/api/customers/" + riyaId)
+                        .header("Authorization", "Bearer " + aaravToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accountRemoved", is(false)));
+
+        // 2. Dependent with a partial payment -> deregister marks CANCELLED -> removal archives dependent -> payment on cancelled policy rejected
+        MvcResult dep2Res = mockMvc.perform(post("/api/customers")
+                        .header("Authorization", "Bearer " + aaravToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new CreateManagedCustomerRequest(
+                                "Dev Sharma",
+                                LocalDate.of(1996, 3, 20),
+                                "9876501882",
+                                null
+                        ))))
+                .andExpect(status().isCreated())
+                .andReturn();
+        long devId = objectMapper.readTree(dep2Res.getResponse().getContentAsString()).get("customerId").asLong();
+
+        MvcResult devPolRes = mockMvc.perform(post("/api/policies")
+                        .header("Authorization", "Bearer " + aaravToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new PolicyRegistrationRequest(
+                                2001L,
+                                LocalDate.now(),
+                                null,
+                                devId
+                        ))))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String devPolicyNumber = objectMapper.readTree(devPolRes.getResponse().getContentAsString())
+                .get("policyNumber").asText();
+
+        JsonNode devSchedule = objectMapper.readTree(
+                mockMvc.perform(get("/api/payments/policies/" + devPolicyNumber)
+                                .header("Authorization", "Bearer " + aaravToken))
+                        .andExpect(status().isOk())
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString()
+        );
+        long inst1Id = devSchedule.get("installments").get(0).get("installmentId").asLong();
+        long inst2Id = devSchedule.get("installments").get(1).get("installmentId").asLong();
+
+        // Partial payment (500 out of 1250) on #1, then remaining 750 + partial 700 across #1 and #2 (1450 total)
+        mockMvc.perform(post("/api/payments")
+                        .header("Authorization", "Bearer " + aaravToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new PremiumPaymentRequest(
+                                devPolicyNumber,
+                                "UPI",
+                                LocalDate.now(),
+                                List.of(new InstallmentPaymentRequestItem(inst1Id, new BigDecimal("500.00")))
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.updatedPolicyDetails.installments[0].paymentStatus", is("PARTIALLY_PAID")))
+                .andExpect(jsonPath("$.updatedPolicyDetails.installments[0].outstandingAmount", is(750.00)));
+
+        mockMvc.perform(post("/api/payments")
+                        .header("Authorization", "Bearer " + aaravToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new PremiumPaymentRequest(
+                                devPolicyNumber,
+                                "CARD",
+                                LocalDate.now(),
+                                List.of(
+                                        new InstallmentPaymentRequestItem(inst1Id, new BigDecimal("750.00")),
+                                        new InstallmentPaymentRequestItem(inst2Id, new BigDecimal("700.00"))
+                                )
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.updatedPolicyDetails.installments[0].paymentStatus", is("PAID")))
+                .andExpect(jsonPath("$.updatedPolicyDetails.installments[1].paymentStatus", is("PARTIALLY_PAID")))
+                .andExpect(jsonPath("$.updatedPolicyDetails.installments[1].outstandingAmount", is(550.00)));
+
+        // De-register paid policy -> marked CANCELLED
+        mockMvc.perform(post("/api/policies/" + devPolicyNumber + "/deregister")
+                        .header("Authorization", "Bearer " + aaravToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.action", is("CANCELLED")))
+                .andExpect(jsonPath("$.status", is("CANCELLED")));
+
+        // Payment on cancelled policy is rejected
+        mockMvc.perform(post("/api/payments")
+                        .header("Authorization", "Bearer " + aaravToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new PremiumPaymentRequest(
+                                devPolicyNumber,
+                                "UPI",
+                                LocalDate.now(),
+                                List.of(new InstallmentPaymentRequestItem(inst2Id, new BigDecimal("100.00")))
+                        ))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message", containsString("cancelled")));
+
+        // Removing Dev now archives Dev and removes them from active GET /api/customers
+        mockMvc.perform(delete("/api/customers/" + devId)
+                        .header("Authorization", "Bearer " + aaravToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/customers")
+                        .header("Authorization", "Bearer " + aaravToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].customerId", not(hasItem((int) devId))));
+    }
+
     private String loginAs(String email) throws Exception {
         MvcResult loginResult = mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)

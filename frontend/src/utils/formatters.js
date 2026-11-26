@@ -74,14 +74,26 @@ export function getTodayLocalIso() {
 }
 
 export function calculateAgeFromDob(dobStr) {
-  if (!dobStr) return null;
-  const parts = dobStr.split('-').map(Number);
-  if (parts.length !== 3 || parts.some(Number.isNaN)) return null;
-  const [birthYear, birthMonth, birthDay] = parts;
-  const today = new Date();
-  let age = today.getFullYear() - birthYear;
-  const monthDiff = today.getMonth() + 1 - birthMonth;
-  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birthDay)) {
+  return calculateAgeOnDate(dobStr, getTodayLocalIso());
+}
+
+export function calculateAgeOnDate(dobStr, referenceDateStr) {
+  if (!dobStr || !referenceDateStr) return null;
+  const dobParts = dobStr.split('-').map(Number);
+  const refParts = referenceDateStr.split('-').map(Number);
+  if (
+    dobParts.length !== 3 ||
+    refParts.length !== 3 ||
+    dobParts.some(Number.isNaN) ||
+    refParts.some(Number.isNaN)
+  ) {
+    return null;
+  }
+  const [birthYear, birthMonth, birthDay] = dobParts;
+  const [refYear, refMonth, refDay] = refParts;
+  let age = refYear - birthYear;
+  const monthDiff = refMonth - birthMonth;
+  if (monthDiff < 0 || (monthDiff === 0 && refDay < birthDay)) {
     age--;
   }
   return age;

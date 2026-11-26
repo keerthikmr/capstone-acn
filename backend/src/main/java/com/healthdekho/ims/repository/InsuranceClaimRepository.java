@@ -21,6 +21,10 @@ public interface InsuranceClaimRepository
     @EntityGraph(attributePaths = {"policy", "policy.product", "customer"})
     Page<InsuranceClaim> findAll(Specification<InsuranceClaim> spec, Pageable pageable);
 
+    boolean existsByPolicyPolicyId(Long policyId);
+
+    boolean existsByCustomerCustomerId(Long customerId);
+
     @Query(value = "SELECT nextval('claim_number_seq')", nativeQuery = true)
     Long nextClaimSequence();
 }

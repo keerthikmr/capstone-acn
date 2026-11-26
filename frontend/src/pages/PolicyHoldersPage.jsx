@@ -29,6 +29,8 @@ export default function PolicyHoldersPage() {
 
   const [confirmRemoveId, setConfirmRemoveId] = useState(null);
   const [removingId, setRemovingId] = useState(null);
+  const [confirmDeregisterPolicyNumber, setConfirmDeregisterPolicyNumber] = useState(null);
+  const [deregisteringPolicyNumber, setDeregisteringPolicyNumber] = useState(null);
 
   const todayIso = getTodayLocalIso();
 
@@ -161,12 +163,37 @@ export default function PolicyHoldersPage() {
         return;
       }
       setCustomers((prev) => prev.filter((c) => c.customerId !== customer.customerId));
+      setPolicies((prev) => prev.filter((p) => p.customerId !== customer.customerId));
       setConfirmRemoveId(null);
       setSuccessMsg(res.data.message || `Removed "${customer.fullName}".`);
     } catch (err) {
       setError(extractErrorMessage(err, 'Unable to remove policy holder.'));
     } finally {
       setRemovingId(null);
+    }
+  };
+
+  const handleDeregisterPolicy = async (policy) => {
+    setError('');
+    setSuccessMsg('');
+    setDeregisteringPolicyNumber(policy.policyNumber);
+    try {
+      const res = await apiClient.post(`/policies/${encodeURIComponent(policy.policyNumber)}/deregister`);
+      if (res.data.action === 'DELETED') {
+        setPolicies((prev) => prev.filter((p) => p.policyNumber !== policy.policyNumber));
+      } else {
+        setPolicies((prev) =>
+          prev.map((p) =>
+            p.policyNumber === policy.policyNumber ? { ...p, status: 'CANCELLED' } : p
+          )
+        );
+      }
+      setConfirmDeregisterPolicyNumber(null);
+      setSuccessMsg(res.data.message);
+    } catch (err) {
+      setError(extractErrorMessage(err, 'Unable to de-register policy.'));
+    } finally {
+      setDeregisteringPolicyNumber(null);
     }
   };
 
@@ -237,11 +264,12 @@ export default function PolicyHoldersPage() {
       ) : (
         customers.map((customer) => {
           const customerPolicies = policiesByCustomer[customer.customerId] || [];
-          const customerCoverage = customerPolicies.reduce((sum, p) => sum + Number(p.sumInsured || 0), 0);
+          const activeCustomerPolicies = customerPolicies.filter((p) => p.status !== 'CANCELLED');
+          const customerCoverage = activeCustomerPolicies.reduce((sum, p) => sum + Number(p.sumInsured || 0), 0);
           const isEditing = editingId === customer.customerId;
           const isConfirmingRemove = confirmRemoveId === customer.customerId;
           const hasManagedDependents = customer.self && customers.some((c) => !c.self);
-          const blockedDependentRemoval = !customer.self && customerPolicies.length > 0;
+          const hasBlockingPolicies = activeCustomerPolicies.length > 0;
 
           return (
             <section className="card" key={customer.customerId}>
@@ -302,16 +330,9 @@ export default function PolicyHoldersPage() {
                     type="button"
                     className="btn btn-secondary btn-sm"
                     style={{ color: 'var(--danger)', borderColor: '#fecaca' }}
-                    disabled={blockedDependentRemoval || hasManagedDependents}
-                    title={
-                      blockedDependentRemoval
-                        ? 'Cannot remove a managed customer with registered policies.'
-                        : hasManagedDependents
-                          ? 'Remove all managed customers before removing your account.'
-                          : undefined
-                    }
                     onClick={() => {
                       setEditingId(null);
+                      setConfirmDeregisterPolicyNumber(null);
                       setError('');
                       setSuccessMsg('');
                       setConfirmRemoveId(isConfirmingRemove ? null : customer.customerId);
@@ -392,24 +413,63 @@ export default function PolicyHoldersPage() {
 
               {isConfirmingRemove && (
                 <div className="alert alert-error" role="alert">
-                  <strong>
-                    {customer.self
-                      ? `Remove your account (${customer.fullName})?`
-                      : `Remove managed policy holder "${customer.fullName}"?`}
-                  </strong>{' '}
-                  {customer.self
-                    ? 'Removing your account will sign you out and disable future logins.'
-                    : 'This will remove this customer profile from your account.'}
+                  {hasManagedDependents ? (
+                    <>
+                      <strong>Cannot remove account holder ({customer.fullName}) yet.</strong>{' '}
+                      Please remove all managed policy holders first before removing your account.
+                    </>
+                  ) : hasBlockingPolicies ? (
+                    <>
+                      <strong>
+                        Policy Cross-Check Alert: &ldquo;{customer.fullName}&rdquo; has {activeCustomerPolicies.length}{' '}
+                        registered policy/policies!
+                      </strong>
+                      <div style={{ marginTop: '0.35rem', fontSize: '0.88rem' }}>
+                        De-register from the following policy/policies first before removing this customer:
+                      </div>
+                      <ul style={{ margin: '0.5rem 0 0.75rem 1.15rem', padding: 0 }}>
+                        {activeCustomerPolicies.map((p) => (
+                          <li key={p.policyId} style={{ marginBottom: '0.35rem' }}>
+                            <strong>{p.policyNumber}</strong> — {p.policyName} ({p.status}){' '}
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              style={{ marginLeft: '0.4rem', color: 'var(--danger)', borderColor: '#fecaca' }}
+                              disabled={deregisteringPolicyNumber === p.policyNumber}
+                              onClick={() => handleDeregisterPolicy(p)}
+                            >
+                              {deregisteringPolicyNumber === p.policyNumber ? 'De-registering...' : 'De-register Policy'}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  ) : (
+                    <>
+                      <strong>
+                        {customer.self
+                          ? `Remove your account (${customer.fullName})?`
+                          : `Remove managed policy holder "${customer.fullName}"?`}
+                      </strong>{' '}
+                      {customer.self
+                        ? 'Removing your account will sign you out and disable future logins.'
+                        : customerPolicies.length > 0
+                          ? 'This will remove the policy holder from your active list while preserving cancelled policy/claim history.'
+                          : 'This will permanently remove this customer profile from your account.'}
+                    </>
+                  )}
                   <div className="actions-row" style={{ marginTop: '0.65rem' }}>
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      style={{ background: 'var(--danger)' }}
-                      disabled={removingId === customer.customerId}
-                      onClick={() => handleRemoveCustomer(customer)}
-                    >
-                      {removingId === customer.customerId ? 'Removing...' : 'Confirm Remove'}
-                    </button>
+                    {!hasManagedDependents && !hasBlockingPolicies && (
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        style={{ background: 'var(--danger)' }}
+                        disabled={removingId === customer.customerId}
+                        onClick={() => handleRemoveCustomer(customer)}
+                      >
+                        {removingId === customer.customerId ? 'Removing...' : 'Confirm Remove'}
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm"
@@ -466,15 +526,53 @@ export default function PolicyHoldersPage() {
                           <td>{formatCurrency(policy.totalPremiumPayable)}</td>
                           <td><StatusBadge value={policy.status} /></td>
                           <td>
-                            <button
-                              type="button"
-                              className="btn btn-secondary btn-sm"
-                              onClick={() =>
-                                navigate(`/payments?policyNumber=${encodeURIComponent(policy.policyNumber)}`)
-                              }
-                            >
-                              Manage Payments
-                            </button>
+                            <div className="actions-row" style={{ marginTop: 0, gap: '0.4rem' }}>
+                              {policy.status !== 'CANCELLED' && (
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary btn-sm"
+                                  onClick={() =>
+                                    navigate(`/payments?policyNumber=${encodeURIComponent(policy.policyNumber)}`)
+                                  }
+                                >
+                                  Manage Payments
+                                </button>
+                              )}
+                              {policy.status !== 'CANCELLED' &&
+                                (confirmDeregisterPolicyNumber === policy.policyNumber ? (
+                                  <>
+                                    <button
+                                      type="button"
+                                      className="btn btn-primary btn-sm"
+                                      style={{ background: 'var(--danger)' }}
+                                      disabled={deregisteringPolicyNumber === policy.policyNumber}
+                                      onClick={() => handleDeregisterPolicy(policy)}
+                                    >
+                                      {deregisteringPolicyNumber === policy.policyNumber ? 'De-registering...' : 'Confirm De-register'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="btn btn-secondary btn-sm"
+                                      onClick={() => setConfirmDeregisterPolicyNumber(null)}
+                                    >
+                                      Cancel
+                                    </button>
+                                  </>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    className="btn btn-secondary btn-sm"
+                                    style={{ color: 'var(--danger)', borderColor: '#fecaca' }}
+                                    onClick={() => {
+                                      setError('');
+                                      setSuccessMsg('');
+                                      setConfirmDeregisterPolicyNumber(policy.policyNumber);
+                                    }}
+                                  >
+                                    De-register
+                                  </button>
+                                ))}
+                            </div>
                           </td>
                         </tr>
                       ))}

@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import apiClient, { extractErrorMessage } from '../api/client';
 import AddCustomerForm from '../components/AddCustomerForm';
 import {
+  calculateAgeOnDate,
   calculateMaturityDate,
   calculateTotalPremium,
   formatCurrency,
@@ -254,6 +255,46 @@ export default function PolicyRegistrationPage() {
     ? isCustomizationChangedFromPreset(selectedProduct, customization)
     : false;
 
+  const entryAgeOnStartDate = useMemo(() => {
+    if (!selectedCustomer?.dateOfBirth || !startDate) return null;
+    return calculateAgeOnDate(selectedCustomer.dateOfBirth, startDate);
+  }, [selectedCustomer, startDate]);
+
+  const ageValidation = useMemo(() => {
+    if (!selectedCustomer || !selectedProduct || !startDate) {
+      return { valid: true, message: '', eligibleAlternatives: [] };
+    }
+    if (startDate < selectedCustomer.dateOfBirth) {
+      return {
+        valid: false,
+        message: `Policy Start Date (${startDate}) cannot be earlier than ${selectedCustomer.fullName}'s Date of Birth (${selectedCustomer.dateOfBirth}).`,
+        eligibleAlternatives: [],
+      };
+    }
+    if (entryAgeOnStartDate === null) {
+      return { valid: true, message: '', eligibleAlternatives: [] };
+    }
+    const { minEntryAge, maxEntryAge, policyName } = selectedProduct;
+    if (entryAgeOnStartDate < minEntryAge || entryAgeOnStartDate > maxEntryAge) {
+      const alternatives = availableProducts.filter(
+        (p) =>
+          p.productId !== selectedProduct.productId &&
+          entryAgeOnStartDate >= p.minEntryAge &&
+          entryAgeOnStartDate <= p.maxEntryAge
+      );
+      const reason =
+        entryAgeOnStartDate < minEntryAge
+          ? `below the minimum entry age of ${minEntryAge} years`
+          : `above the maximum entry age of ${maxEntryAge} years`;
+      return {
+        valid: false,
+        message: `${selectedCustomer.fullName} will be ${entryAgeOnStartDate} years old on ${startDate}, which is ${reason} for ${policyName} (eligible entry age: ${minEntryAge}–${maxEntryAge} years).`,
+        eligibleAlternatives: alternatives,
+      };
+    }
+    return { valid: true, message: '', eligibleAlternatives: [] };
+  }, [selectedCustomer, selectedProduct, startDate, entryAgeOnStartDate, availableProducts]);
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
@@ -273,6 +314,10 @@ export default function PolicyRegistrationPage() {
     }
     if (!startDate) {
       setError('Please select a valid policy start date.');
+      return;
+    }
+    if (!ageValidation.valid) {
+      setError(ageValidation.message);
       return;
     }
     if (isCustomized && !customizationChanged) {
@@ -393,6 +438,7 @@ export default function PolicyRegistrationPage() {
                     <select
                       id="customer-select"
                       name="customerId"
+                      className={!ageValidation.valid ? 'field-invalid' : ''}
                       value={showAddCustomer ? '__NEW__' : selectedCustomerId}
                       onChange={(e) => handleCustomerChange(e.target.value)}
                     >
@@ -434,22 +480,35 @@ export default function PolicyRegistrationPage() {
                     <select
                       id="product-select"
                       name="productId"
+                      className={!ageValidation.valid ? 'field-invalid' : ''}
                       value={selectedProductId}
                       disabled={loadingProducts}
                       onChange={(e) => handleProductChange(e.target.value)}
                     >
                       {availableProducts.map((p) => (
                         <option key={p.productId} value={p.productId}>
-                          {p.policyName} ({p.productCode})
+                          {p.policyName} ({p.productCode}) · Ages {p.minEntryAge}–{p.maxEntryAge}
                         </option>
                       ))}
                       {selectedProduct &&
                         !availableProducts.some((p) => p.productId === selectedProduct.productId) && (
                           <option value={selectedProduct.productId}>
-                            {selectedProduct.policyName} ({selectedProduct.productCode})
+                            {selectedProduct.policyName} ({selectedProduct.productCode}) · Ages {selectedProduct.minEntryAge}–{selectedProduct.maxEntryAge}
                           </option>
                         )}
                     </select>
+                    {selectedProduct && entryAgeOnStartDate !== null && (
+                      <small
+                        style={{
+                          color: ageValidation.valid ? 'var(--success)' : 'var(--danger)',
+                          fontWeight: 600,
+                        }}
+                      >
+                        Eligible entry age: {selectedProduct.minEntryAge}–{selectedProduct.maxEntryAge} yrs ·{' '}
+                        {selectedCustomer?.fullName}&apos;s age on {startDate}: {entryAgeOnStartDate} yrs{' '}
+                        {ageValidation.valid ? '(Eligible)' : '(Ineligible)'}
+                      </small>
+                    )}
                   </div>
 
                   <div className="form-field">
@@ -700,6 +759,7 @@ export default function PolicyRegistrationPage() {
                           id="start-date"
                           name="startDate"
                           type="date"
+                          className={!ageValidation.valid ? 'field-invalid' : ''}
                           value={startDate}
                           onChange={(e) => setStartDate(e.target.value)}
                           required
@@ -787,11 +847,32 @@ export default function PolicyRegistrationPage() {
                   </>
                 )}
 
+                {!ageValidation.valid && (
+                  <div className="alert alert-error" role="alert" style={{ marginTop: '1rem' }}>
+                    <strong>Age Eligibility Restriction:</strong> {ageValidation.message}
+                    {ageValidation.eligibleAlternatives.length > 0 && (
+                      <div style={{ marginTop: '0.5rem', display: 'flex', flexWrap: 'wrap', gap: '0.4rem', alignItems: 'center' }}>
+                        <span style={{ fontSize: '0.85rem' }}>Eligible plans for age {entryAgeOnStartDate}:</span>
+                        {ageValidation.eligibleAlternatives.map((alt) => (
+                          <button
+                            key={alt.productId}
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => handleProductChange(String(alt.productId))}
+                          >
+                            Switch to {alt.policyName} ({alt.minEntryAge}–{alt.maxEntryAge} yrs)
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 <div className="actions-row">
                   <button
                     type="submit"
                     className="btn btn-primary"
-                    disabled={submitting || loadingProducts || !selectedProduct || showAddCustomer}
+                    disabled={submitting || loadingProducts || !selectedProduct || showAddCustomer || !ageValidation.valid}
                   >
                     {submitting
                       ? 'Registering Policy...'

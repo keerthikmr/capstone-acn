@@ -1,6 +1,7 @@
 package com.healthdekho.ims.controller;
 
 import com.healthdekho.ims.dto.CustomerPolicySummaryDto;
+import com.healthdekho.ims.dto.DashboardTimelineDto;
 import com.healthdekho.ims.security.AuthenticatedUser;
 import com.healthdekho.ims.service.PolicyService;
 import org.springframework.http.ResponseEntity;
@@ -26,5 +27,12 @@ public class DashboardController {
             @AuthenticationPrincipal AuthenticatedUser user
     ) {
         return ResponseEntity.ok(policyService.getCustomerDashboardPolicies(user.getCustomerId()));
+    }
+
+    @GetMapping("/timeline")
+    public ResponseEntity<DashboardTimelineDto> getTimeline(
+            @AuthenticationPrincipal AuthenticatedUser user
+    ) {
+        return ResponseEntity.ok(policyService.getDashboardTimeline(user.getCustomerId()));
     }
 }

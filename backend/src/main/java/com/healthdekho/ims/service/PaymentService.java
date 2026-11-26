@@ -66,6 +66,11 @@ public class PaymentService {
     @Transactional
     public PremiumPaymentResultDto processPayments(PremiumPaymentRequest request, AuthenticatedUser user) {
         CustomerPolicy policy = loadAuthorizedPolicy(request.policyNumber(), user);
+        if (policy.getStatus() == PolicyStatus.CANCELLED) {
+            throw new BusinessValidationException(
+                    "Cannot process premium payments for cancelled policy " + policy.getPolicyNumber() + "."
+            );
+        }
 
         String normalizedMethod = request.paymentMethod().trim().toUpperCase();
         if (!SUPPORTED_PAYMENT_METHODS.contains(normalizedMethod)) {
