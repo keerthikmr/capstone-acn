@@ -1,8 +1,35 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import {
+  AlertTriangle,
+  Building2,
+  CheckCircle2,
+  CheckSquare,
+  CreditCard,
+  Landmark,
+  Lock,
+  Printer,
+  Receipt,
+  Search,
+  Smartphone,
+  Wallet,
+} from 'lucide-react';
 import apiClient, { extractErrorMessage } from '../api/client';
+import { useToast } from '../context/ToastContext';
+import AnimatedPage from '../components/ui/AnimatedPage';
+import EmptyState from '../components/ui/EmptyState';
+import Modal from '../components/ui/Modal';
+import { SkeletonCardGrid, SkeletonTable } from '../components/ui/Skeleton';
 import StatusBadge from '../components/StatusBadge';
+import PaymentProgressBar from '../components/widgets/PaymentProgressBar';
 import { formatCurrency, formatTerm, getTodayLocalIso } from '../utils/formatters';
+
+const PAYMENT_METHODS = [
+  { value: 'UPI', label: 'UPI', desc: 'GPay, PhonePe, BHIM', icon: Smartphone },
+  { value: 'CARD', label: 'Card', desc: 'Debit / Credit Card', icon: CreditCard },
+  { value: 'NET_BANKING', label: 'Net Banking', desc: 'All major Indian banks', icon: Landmark },
+  { value: 'BANK_TRANSFER', label: 'Bank Transfer', desc: 'NEFT / IMPS / RTGS', icon: Building2 },
+];
 
 function roundCurrency(value) {
   return Math.round(value * 100) / 100;
@@ -147,9 +174,11 @@ function allocateAmountSequentially(installments, totalAmount, paymentDate) {
 }
 
 export default function PremiumPaymentPage() {
+  const toast = useToast();
   const [searchParams] = useSearchParams();
   const initialPolicyNumber = searchParams.get('policyNumber') || '';
 
+  const [ownedPolicies, setOwnedPolicies] = useState([]);
   const [policyNumberInput, setPolicyNumberInput] = useState(initialPolicyNumber);
   const [policyDetails, setPolicyDetails] = useState(null);
   const [selectedInstallments, setSelectedInstallments] = useState({});
@@ -159,39 +188,62 @@ export default function PremiumPaymentPage() {
 
   const [showMockGateway, setShowMockGateway] = useState(false);
   const [pendingItems, setPendingItems] = useState([]);
+  const [receiptData, setReceiptData] = useState(null);
 
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
-  const [successMsg, setSuccessMsg] = useState('');
 
   const fetchPolicyDetails = async (policyNumber) => {
     const trimmed = policyNumber.trim();
     if (!trimmed) {
-      setError('Please enter a Policy Identifier to look up its installment schedule.');
+      const msg = 'Please enter a Policy Identifier to look up its installment schedule.';
+      setError(msg);
+      toast.warning(msg);
       return;
     }
     setLoading(true);
     setError('');
-    setSuccessMsg('');
     try {
       const res = await apiClient.get(`/payments/policies/${encodeURIComponent(trimmed)}`);
       setPolicyDetails(res.data);
+      setPolicyNumberInput(res.data.policyNumber);
       setSelectedInstallments({});
       setAmountFirstInput('');
       setShowMockGateway(false);
     } catch (err) {
       setPolicyDetails(null);
-      setError(extractErrorMessage(err, 'Policy details could not be retrieved.'));
+      const msg = extractErrorMessage(err, 'Policy details could not be retrieved.');
+      setError(msg);
+      toast.error(msg, 'Lookup Failed');
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
+    let active = true;
+    async function loadOwned() {
+      try {
+        const res = await apiClient.get('/dashboard/policies');
+        if (active) {
+          setOwnedPolicies(res.data || []);
+        }
+      } catch {
+        // Non-blocking quick-pick
+      }
+    }
+    loadOwned();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
     if (initialPolicyNumber) {
       fetchPolicyDetails(initialPolicyNumber);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialPolicyNumber]);
 
   const handleLookup = (e) => {
@@ -266,11 +318,28 @@ export default function PremiumPaymentPage() {
     setSelectedInstallments(selected);
   };
 
+  const handleSelectAllEligible = () => {
+    if (!policyDetails || maxPayableForDate <= 0) return;
+    const allSelected = {};
+    for (const inst of policyDetails.installments) {
+      if (!inst.eligibleForPayment) continue;
+      const { effectiveOutstanding } = getProjectedInstallmentAmounts(inst, paymentDate);
+      if (effectiveOutstanding > 0) {
+        allSelected[inst.installmentId] = effectiveOutstanding.toFixed(2);
+      }
+    }
+    setAmountFirstInput(String(maxPayableForDate));
+    setSelectedInstallments(allSelected);
+    setError('');
+  };
+
   const toggleInstallment = (inst) => {
     const state = selectionStateById[inst.installmentId];
     const isCurrentlySelected = selectedInstallments[inst.installmentId] !== undefined;
     if (!isCurrentlySelected && !state?.canSelect) {
-      setError(`Upcoming installment #${state?.blockedBy} must be paid in full before selecting installment #${inst.installmentNumber}.`);
+      const msg = `Upcoming installment #${state?.blockedBy} must be paid in full before selecting installment #${inst.installmentNumber}.`;
+      setError(msg);
+      toast.warning(msg, 'Sequential Payment Order');
       return;
     }
     setError('');
@@ -344,21 +413,25 @@ export default function PremiumPaymentPage() {
   const handleOpenMockGateway = (e) => {
     e.preventDefault();
     setError('');
-    setSuccessMsg('');
 
     if (policyDetails?.policyStatus === 'CANCELLED') {
-      setError('Cannot process premium payments for a cancelled policy.');
+      const msg = 'Cannot process premium payments for a cancelled policy.';
+      setError(msg);
+      toast.error(msg);
       return;
     }
 
     if (amountFirstError) {
       setError(amountFirstError);
+      toast.error(amountFirstError);
       return;
     }
 
     const entries = Object.entries(selectedInstallments);
     if (entries.length === 0) {
-      setError('Enter a payment amount or select at least one eligible installment to pay.');
+      const msg = 'Enter a payment amount or select at least one eligible installment to pay.';
+      setError(msg);
+      toast.warning(msg);
       return;
     }
 
@@ -368,14 +441,16 @@ export default function PremiumPaymentPage() {
       const amount = Number(amountStr);
       const inst = policyDetails.installments.find((i) => i.installmentId === instId);
       if (!inst || Number.isNaN(amount) || amount <= 0) {
-        setError('All entered payment amounts must be greater than zero.');
+        const msg = 'All entered payment amounts must be greater than zero.';
+        setError(msg);
+        toast.error(msg);
         return;
       }
       const { effectiveOutstanding, effectivePenalty } = getProjectedInstallmentAmounts(inst, paymentDate);
       if (amount > effectiveOutstanding + 0.0001) {
-        setError(
-          `Entered amount (${formatCurrency(amount)}) exceeds outstanding balance (${formatCurrency(effectiveOutstanding)}) for installment #${inst.installmentNumber}.`
-        );
+        const msg = `Entered amount (${formatCurrency(amount)}) exceeds outstanding balance (${formatCurrency(effectiveOutstanding)}) for installment #${inst.installmentNumber}.`;
+        setError(msg);
+        toast.error(msg);
         return;
       }
       items.push({
@@ -389,9 +464,9 @@ export default function PremiumPaymentPage() {
     }
 
     if (selectedTotal > maxPayableForDate + 0.0001) {
-      setError(
-        `Total payment (${formatCurrency(selectedTotal)}) cannot exceed total remaining policy balance (${formatCurrency(maxPayableForDate)}).`
-      );
+      const msg = `Total payment (${formatCurrency(selectedTotal)}) cannot exceed total remaining policy balance (${formatCurrency(maxPayableForDate)}).`;
+      setError(msg);
+      toast.error(msg);
       return;
     }
 
@@ -402,9 +477,9 @@ export default function PremiumPaymentPage() {
 
   const handleConfirmMockPayment = async () => {
     setError('');
-    setSuccessMsg('');
     setSubmitting(true);
     try {
+      const paidAmountSnapshot = selectedTotal;
       const res = await apiClient.post('/payments', {
         policyNumber: policyDetails.policyNumber,
         paymentMethod,
@@ -414,18 +489,32 @@ export default function PremiumPaymentPage() {
           amount: item.amount,
         })),
       });
-      const txRefs = (res.data.transactions || []).map((t) => t.transactionReference).join(', ');
+      const txList = res.data.transactions || [];
+      const txRefs = txList.map((t) => t.transactionReference).join(', ');
       setPolicyDetails(res.data.updatedPolicyDetails);
       setSelectedInstallments({});
       setAmountFirstInput('');
       setPendingItems([]);
       setShowMockGateway(false);
-      setSuccessMsg(
-        txRefs ? `${res.data.message} Reference(s): ${txRefs}` : res.data.message
+      setReceiptData({
+        policyNumber: res.data.updatedPolicyDetails.policyNumber,
+        policyName: res.data.updatedPolicyDetails.policyName,
+        customerName: res.data.updatedPolicyDetails.customerName,
+        paymentMethod,
+        paymentDate,
+        totalPaid: paidAmountSnapshot,
+        transactions: txList,
+        message: res.data.message,
+      });
+      toast.success(
+        txRefs ? `${res.data.message} Ref: ${txRefs}` : res.data.message,
+        'Payment Confirmed'
       );
     } catch (err) {
       setShowMockGateway(false);
-      setError(extractErrorMessage(err, 'Payment processing failed.'));
+      const msg = extractErrorMessage(err, 'Payment processing failed.');
+      setError(msg);
+      toast.error(msg, 'Payment Failed');
     } finally {
       setSubmitting(false);
     }
@@ -434,14 +523,13 @@ export default function PremiumPaymentPage() {
   const isPolicyCancelled = policyDetails?.policyStatus === 'CANCELLED';
 
   return (
-    <div>
+    <AnimatedPage>
       <div className="page-header">
         <div>
           <h1>Premium Payment Management</h1>
           <p>
-            Search by Policy Identifier to view the installment schedule, pay by total amount or per installment
-            (partial or full), and track payment history. Payments made after the 1-month grace period automatically
-            incur a 10% late penalty.
+            Select an owned policy or search by Policy Identifier to view the installment schedule, pay by total
+            amount or per installment (₹0.01 up to remaining balance), and track payment history.
           </p>
         </div>
       </div>
@@ -450,60 +538,109 @@ export default function PremiumPaymentPage() {
         <form onSubmit={handleLookup} className="form-grid" style={{ alignItems: 'end' }}>
           <div className="form-field">
             <label htmlFor="policy-lookup">Policy Identifier</label>
-            <input
-              id="policy-lookup"
-              type="text"
-              placeholder="e.g., HDP-2026-0001"
-              value={policyNumberInput}
-              onChange={(e) => setPolicyNumberInput(e.target.value)}
-            />
+            <div className="input-wrap">
+              <span className="input-icon-left">
+                <Search size={16} />
+              </span>
+              <input
+                id="policy-lookup"
+                type="text"
+                className="has-left-icon"
+                placeholder="e.g., HDP-2026-0001"
+                value={policyNumberInput}
+                onChange={(e) => setPolicyNumberInput(e.target.value)}
+              />
+            </div>
           </div>
           <div>
             <button type="submit" className="btn btn-primary" disabled={loading}>
-              {loading ? 'Searching...' : 'Load Policy Schedule'}
+              <Search size={16} />
+              <span>{loading ? 'Loading...' : 'Load Policy Schedule'}</span>
             </button>
           </div>
         </form>
+
+        {ownedPolicies.length > 0 && (
+          <div style={{ marginTop: '1rem', paddingTop: '0.9rem', borderTop: '1px solid var(--border-subtle)' }}>
+            <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '0.45rem' }}>
+              Quick-Pick From Your Account Policies:
+            </div>
+            <div className="filter-pill-row">
+              {ownedPolicies.map((p) => (
+                <button
+                  key={p.policyId}
+                  type="button"
+                  className={`filter-pill ${policyDetails?.policyNumber === p.policyNumber ? 'active' : ''}`}
+                  onClick={() => fetchPolicyDetails(p.policyNumber)}
+                >
+                  <code>{p.policyNumber}</code>
+                  <span>· {p.policyName}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </section>
 
-      {error && <div className="alert alert-error" role="alert">{error}</div>}
-      {successMsg && <div className="alert alert-success" role="status">{successMsg}</div>}
+      {error && (
+        <div className="alert alert-error" role="alert">
+          <AlertTriangle size={18} />
+          <div className="alert-content">{error}</div>
+        </div>
+      )}
 
-      {policyDetails && (
+      {loading && (
+        <div className="card">
+          <SkeletonCardGrid count={4} />
+          <SkeletonTable rows={4} columns={6} />
+        </div>
+      )}
+
+      {!loading && !policyDetails && (
+        <section className="card">
+          <EmptyState
+            icon={Wallet}
+            title="Load a policy to manage installments"
+            description="Choose one of your account policies above or enter any Policy Identifier to inspect due dates, grace periods, and process payments."
+          />
+        </section>
+      )}
+
+      {!loading && policyDetails && (
         <>
           <section className="card">
             <div className="card-header">
-              <h2>Policy Overview — {policyDetails.policyNumber}</h2>
+              <div>
+                <h2>Policy Overview — <code>{policyDetails.policyNumber}</code></h2>
+                <small style={{ color: 'var(--text-muted)' }}>
+                  {policyDetails.customerName} · {policyDetails.policyName} · {formatTerm(policyDetails.termMonths)}
+                </small>
+              </div>
               <StatusBadge value={policyDetails.policyStatus} />
             </div>
 
+            {policyDetails.customized && (
+              <div className="alert alert-info" style={{ marginBottom: '1rem' }}>
+                <div className="alert-content" style={{ fontSize: '0.84rem' }}>
+                  <strong>Custom Plan:</strong> {policyDetails.customizationSummary}
+                </div>
+              </div>
+            )}
+
             <div className="stats-grid" style={{ marginBottom: 0 }}>
               <div className="stat-card">
-                <div className="stat-label">Customer / Plan</div>
-                <div style={{ fontWeight: 700, marginTop: '0.25rem' }}>{policyDetails.customerName}</div>
-                <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-                  {policyDetails.policyName} · {formatTerm(policyDetails.termMonths)}
-                </div>
-                {policyDetails.customized && (
-                  <div style={{ fontSize: '0.78rem', color: 'var(--primary-dark)', marginTop: '0.2rem' }}>
-                    Custom: {policyDetails.customizationSummary}
-                  </div>
-                )}
-              </div>
-
-              <div className="stat-card">
                 <div className="stat-label">Policy Dates</div>
-                <div style={{ fontSize: '0.9rem', marginTop: '0.25rem' }}>
-                  <div><strong>Start Date:</strong> {policyDetails.startDate}</div>
-                  <div><strong>Maturity Date:</strong> {policyDetails.maturityDate}</div>
+                <div style={{ fontSize: '0.9rem', marginTop: '0.2rem' }}>
+                  <div><strong>Start:</strong> {policyDetails.startDate}</div>
+                  <div><strong>Maturity:</strong> {policyDetails.maturityDate}</div>
                 </div>
               </div>
 
               <div className="stat-card">
                 <div className="stat-label">Total Premium Payable</div>
-                <div className="stat-value">{formatCurrency(policyDetails.totalPremiumPayable)}</div>
+                <div className="stat-value tabular-nums">{formatCurrency(policyDetails.totalPremiumPayable)}</div>
                 {Number(policyDetails.totalPenaltyAmount) > 0 && (
-                  <small style={{ color: 'var(--danger)' }}>
+                  <small style={{ color: 'var(--danger)', fontWeight: 600 }}>
                     + {formatCurrency(policyDetails.totalPenaltyAmount)} late penalty
                   </small>
                 )}
@@ -511,30 +648,36 @@ export default function PremiumPaymentPage() {
 
               <div className="stat-card">
                 <div className="stat-label">Total Premium Paid</div>
-                <div className="stat-value" style={{ color: 'var(--success)' }}>
+                <div className="stat-value tabular-nums" style={{ color: 'var(--success)' }}>
                   {formatCurrency(policyDetails.totalPremiumPaid)}
                 </div>
               </div>
 
               <div className="stat-card">
-                <div className="stat-label">Total Remaining Amount</div>
-                <div className="stat-value" style={{ color: 'var(--primary-dark)' }}>
+                <div className="stat-label">Total Remaining Balance</div>
+                <div className="stat-value tabular-nums" style={{ color: 'var(--brand-primary-dark)' }}>
                   {formatCurrency(policyDetails.totalRemainingAmount)}
                 </div>
                 {maxPayableForDate > Number(policyDetails.totalRemainingAmount) && (
-                  <small style={{ color: 'var(--danger)' }}>
-                    Payable on {paymentDate}: {formatCurrency(maxPayableForDate)} (incl. 10% late fee)
+                  <small style={{ color: 'var(--danger)', fontWeight: 600 }}>
+                    On {paymentDate}: {formatCurrency(maxPayableForDate)} (incl. 10% late fee)
                   </small>
                 )}
               </div>
             </div>
+
+            <PaymentProgressBar
+              totalPayable={policyDetails.totalPremiumPayable}
+              totalPaid={policyDetails.totalPremiumPaid}
+              totalPenalty={policyDetails.totalPenaltyAmount}
+            />
           </section>
 
           <section className="card">
             <div className="card-header">
               <h2>Premium Payment Schedule</h2>
               {maxPayableForDate > 0 && !isPolicyCancelled && (
-                <span className="badge badge-info">
+                <span className="badge badge-info tabular-nums">
                   Max Payable ({paymentDate}): {formatCurrency(maxPayableForDate)}
                 </span>
               )}
@@ -542,32 +685,33 @@ export default function PremiumPaymentPage() {
 
             {isPolicyCancelled && (
               <div className="alert alert-error">
-                This policy has been cancelled / de-registered. New premium payments are disabled.
+                <AlertTriangle size={18} />
+                <div className="alert-content">
+                  This policy has been cancelled / de-registered. New premium payments are disabled.
+                </div>
               </div>
             )}
 
             {!isPolicyCancelled && scheduleAlerts.pastGraceCount > 0 && (
               <div className="alert alert-error" role="status">
-                <strong>Past Grace Period Alert:</strong> {scheduleAlerts.pastGraceCount} installment(s) are past their
-                grace period for payment date <strong>{paymentDate}</strong> and incur a{' '}
-                <strong>10% late penalty</strong> (total penalty:{' '}
-                <strong>{formatCurrency(scheduleAlerts.projectedPenaltyTotal)}</strong>).
+                <AlertTriangle size={18} />
+                <div className="alert-content">
+                  <strong>Past Grace Period Alert:</strong> {scheduleAlerts.pastGraceCount} installment(s) are past their
+                  grace period for payment date <strong>{paymentDate}</strong> and incur a{' '}
+                  <strong>10% late penalty</strong> (total penalty:{' '}
+                  <strong>{formatCurrency(scheduleAlerts.projectedPenaltyTotal)}</strong>).
+                </div>
               </div>
             )}
 
             {!isPolicyCancelled && scheduleAlerts.inGraceCount > 0 && (
-              <div
-                className="alert"
-                role="status"
-                style={{
-                  background: 'var(--warning-soft)',
-                  color: '#92400e',
-                  borderColor: '#fde68a',
-                }}
-              >
-                <strong>Grace Period Notice:</strong> {scheduleAlerts.inGraceCount} installment(s) are past their due
-                date on <strong>{paymentDate}</strong> and currently inside the 1-month grace window. Pay before the
-                grace end date to avoid a <strong>10% penalty</strong>.
+              <div className="alert alert-warning" role="status">
+                <AlertTriangle size={18} />
+                <div className="alert-content">
+                  <strong>Grace Period Notice:</strong> {scheduleAlerts.inGraceCount} installment(s) are past their due
+                  date on <strong>{paymentDate}</strong> and inside the 1-month grace window. Pay before the grace end
+                  date to avoid a <strong>10% penalty</strong>.
+                </div>
               </div>
             )}
 
@@ -577,7 +721,7 @@ export default function PremiumPaymentPage() {
                   <div className="form-grid" style={{ alignItems: 'end' }}>
                     <div className="form-field">
                       <label htmlFor="amount-first-input">
-                        Amount-First Payment (Auto-Allocate Across Installments)
+                        Amount-First Payment (Auto-Allocate Sequentially)
                       </label>
                       <input
                         id="amount-first-input"
@@ -586,7 +730,7 @@ export default function PremiumPaymentPage() {
                         step="0.01"
                         min="0.01"
                         max={maxPayableForDate}
-                        placeholder={`Enter total amount (up to ${formatCurrency(maxPayableForDate)})`}
+                        placeholder={`Enter ₹0.01 up to ${formatCurrency(maxPayableForDate)}`}
                         value={amountFirstInput}
                         className={amountFirstError ? 'field-invalid' : ''}
                         onChange={(e) => handleAmountFirstChange(e.target.value)}
@@ -596,14 +740,15 @@ export default function PremiumPaymentPage() {
                       <button
                         type="button"
                         className="btn btn-secondary btn-sm"
-                        onClick={() => handleAmountFirstChange(String(maxPayableForDate))}
+                        onClick={handleSelectAllEligible}
                       >
-                        Pay Full Remaining ({formatCurrency(maxPayableForDate)})
+                        <CheckSquare size={14} />
+                        <span>Select All Eligible ({formatCurrency(maxPayableForDate)})</span>
                       </button>
                       {amountFirstInput && (
                         <button
                           type="button"
-                          className="btn btn-secondary btn-sm"
+                          className="btn btn-ghost btn-sm"
                           onClick={() => handleAmountFirstChange('')}
                         >
                           Clear Amount
@@ -612,24 +757,26 @@ export default function PremiumPaymentPage() {
                     </div>
                   </div>
                   {amountFirstError && (
-                    <div style={{ color: 'var(--danger)', fontSize: '0.85rem', marginTop: '0.5rem', fontWeight: 600 }}>
+                    <div style={{ color: 'var(--danger)', fontSize: '0.84rem', marginTop: '0.5rem', fontWeight: 600 }}>
                       {amountFirstError}
                     </div>
                   )}
                   {amountFirstAllocation && amountFirstAllocation.breakdown.length > 0 && (
-                    <div style={{ marginTop: '0.6rem', fontSize: '0.86rem', color: 'var(--primary-dark)' }}>
-                      <strong>Auto-Allocation Preview:</strong>{' '}
-                      {amountFirstAllocation.breakdown
-                        .map((b) =>
-                          b.residue > 0
-                            ? `${formatCurrency(b.applied)} → #${b.installmentNumber} (${formatCurrency(b.residue)} residue unpaid)`
-                            : `${formatCurrency(b.applied)} → #${b.installmentNumber} (Settled)`
-                        )
-                        .join(' · ')}
+                    <div className="filter-pill-row" style={{ marginTop: '0.65rem' }}>
+                      <strong style={{ fontSize: '0.8rem', color: 'var(--brand-primary-dark)' }}>
+                        Auto-Allocation:
+                      </strong>
+                      {amountFirstAllocation.breakdown.map((b) => (
+                        <span key={b.installmentId} className="badge badge-info">
+                          #{b.installmentNumber}: {formatCurrency(b.applied)}{' '}
+                          {b.residue > 0 ? `(${formatCurrency(b.residue)} left)` : '(Settled)'}
+                        </span>
+                      ))}
                     </div>
                   )}
-                  <small style={{ color: 'var(--text-muted)', display: 'block', marginTop: '0.35rem' }}>
-                    Or manually select sequential checkboxes below and enter any partial amount (e.g., ₹300.00 out of ₹750.00).
+                  <small style={{ color: 'var(--text-muted)', display: 'block', marginTop: '0.45rem' }}>
+                    Partial payments supported from ₹0.01 up to each installment&apos;s outstanding balance, or enter a
+                    lump sum above.
                   </small>
                 </div>
               )}
@@ -643,9 +790,9 @@ export default function PremiumPaymentPage() {
                       <th>Period</th>
                       <th>Due Date</th>
                       <th>Grace End Date</th>
-                      <th>Scheduled Amount</th>
+                      <th>Scheduled</th>
                       <th>Penalty (10% Late)</th>
-                      <th>Paid Amount</th>
+                      <th>Paid</th>
                       <th>Outstanding</th>
                       <th>Status</th>
                       <th>Pay Amount</th>
@@ -695,9 +842,10 @@ export default function PremiumPaymentPage() {
                               disabled={isCheckboxDisabled}
                               checked={isChecked}
                               onChange={() => toggleInstallment(inst)}
+                              style={{ width: '17px', height: '17px', accentColor: 'var(--brand-primary)' }}
                             />
                           </td>
-                          <td>#{inst.installmentNumber}</td>
+                          <td><strong>#{inst.installmentNumber}</strong></td>
                           <td>{inst.billingPeriod}</td>
                           <td>
                             <div>{inst.dueDate}</div>
@@ -708,7 +856,7 @@ export default function PremiumPaymentPage() {
                           <td>
                             <div>{inst.gracePeriodEndDate}</div>
                             {isInGracePeriod && (
-                              <small style={{ color: '#92400e', display: 'block' }}>
+                              <small style={{ color: 'var(--warning)', display: 'block' }}>
                                 Avoid 10% fee ({formatCurrency(potentialTenPercentPenalty)})
                               </small>
                             )}
@@ -718,22 +866,29 @@ export default function PremiumPaymentPage() {
                               </small>
                             )}
                           </td>
-                          <td>{formatCurrency(inst.scheduledAmount)}</td>
-                          <td>
-                            <span style={{ color: effectivePenalty > 0 ? 'var(--danger)' : undefined, fontWeight: effectivePenalty > 0 ? 700 : undefined }}>
+                          <td className="tabular-nums">{formatCurrency(inst.scheduledAmount)}</td>
+                          <td className="tabular-nums">
+                            <span
+                              style={{
+                                color: effectivePenalty > 0 ? 'var(--danger)' : undefined,
+                                fontWeight: effectivePenalty > 0 ? 700 : undefined,
+                              }}
+                            >
                               {formatCurrency(effectivePenalty)}
                             </span>
                             {projectedPenalty > 0 && (
-                              <div style={{ fontSize: '0.75rem', color: 'var(--danger)' }}>
+                              <div style={{ fontSize: '0.73rem', color: 'var(--danger)' }}>
                                 +10% late fee ({paymentDate})
                               </div>
                             )}
                           </td>
-                          <td>{formatCurrency(inst.paidAmount)}</td>
-                          <td><strong>{formatCurrency(effectiveOutstanding)}</strong></td>
+                          <td className="tabular-nums">{formatCurrency(inst.paidAmount)}</td>
+                          <td className="tabular-nums"><strong>{formatCurrency(effectiveOutstanding)}</strong></td>
                           <td>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem', alignItems: 'flex-start' }}>
-                              <StatusBadge value={isPastGrace && inst.eligibleForPayment ? 'OVERDUE' : inst.paymentStatus} />
+                              <StatusBadge
+                                value={isPastGrace && inst.eligibleForPayment ? 'OVERDUE' : inst.paymentStatus}
+                              />
                               {isInGracePeriod && <StatusBadge value="IN_GRACE" />}
                               {isPastGrace && inst.eligibleForPayment && <StatusBadge value="PAST_GRACE" />}
                             </div>
@@ -741,8 +896,17 @@ export default function PremiumPaymentPage() {
                           <td>
                             {inst.eligibleForPayment && !isPolicyCancelled ? (
                               selectionState.blockedBy !== null && !isChecked ? (
-                                <span style={{ color: 'var(--text-muted)', fontSize: '0.82rem' }}>
-                                  Pay #{selectionState.blockedBy} first
+                                <span
+                                  style={{
+                                    color: 'var(--text-muted)',
+                                    fontSize: '0.79rem',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '0.3rem',
+                                  }}
+                                >
+                                  <Lock size={13} />
+                                  <span>Pay #{selectionState.blockedBy} first</span>
                                 </span>
                               ) : (
                                 <input
@@ -757,15 +921,15 @@ export default function PremiumPaymentPage() {
                                   placeholder={String(effectiveOutstanding)}
                                   onChange={(e) => updateInstallmentAmount(inst.installmentId, e.target.value)}
                                   style={{
-                                    width: '120px',
-                                    padding: '0.35rem 0.5rem',
-                                    borderRadius: '6px',
-                                    border: '1px solid var(--border)',
+                                    width: '118px',
+                                    padding: '0.38rem 0.55rem',
+                                    borderRadius: '8px',
+                                    border: '1px solid var(--border-subtle)',
                                   }}
                                 />
                               )
                             ) : (
-                              <span style={{ color: 'var(--text-muted)' }}>
+                              <span style={{ color: 'var(--text-muted)', fontSize: '0.84rem' }}>
                                 {isPolicyCancelled ? 'Cancelled' : 'Settled'}
                               </span>
                             )}
@@ -787,10 +951,11 @@ export default function PremiumPaymentPage() {
                     value={paymentMethod}
                     onChange={(e) => setPaymentMethod(e.target.value)}
                   >
-                    <option value="UPI">UPI</option>
-                    <option value="CARD">Card</option>
-                    <option value="NET_BANKING">Net Banking</option>
-                    <option value="BANK_TRANSFER">Bank Transfer</option>
+                    {PAYMENT_METHODS.map((m) => (
+                      <option key={m.value} value={m.value}>
+                        {m.label}
+                      </option>
+                    ))}
                   </select>
                 </div>
 
@@ -809,7 +974,8 @@ export default function PremiumPaymentPage() {
                 <div>
                   <button
                     type="submit"
-                    className="btn btn-primary"
+                    className="btn btn-primary btn-lg"
+                    style={{ width: '100%' }}
                     disabled={
                       isPolicyCancelled ||
                       submitting ||
@@ -817,7 +983,8 @@ export default function PremiumPaymentPage() {
                       Object.keys(selectedInstallments).length === 0
                     }
                   >
-                    {`Proceed to Pay (${formatCurrency(selectedTotal)})`}
+                    <CreditCard size={17} />
+                    <span>{`Proceed to Pay (${formatCurrency(selectedTotal)})`}</span>
                   </button>
                 </div>
               </div>
@@ -826,10 +993,18 @@ export default function PremiumPaymentPage() {
 
           <section className="card">
             <div className="card-header">
-              <h2>Premium Payment History</h2>
+              <h2>
+                <Receipt size={18} color="var(--brand-primary)" />
+                <span>Premium Payment History</span>
+              </h2>
             </div>
             {policyDetails.paymentHistory.length === 0 ? (
-              <div className="empty-state">No payment transactions recorded for this policy yet.</div>
+              <EmptyState
+                compact
+                icon={Receipt}
+                title="No payment transactions yet"
+                description="Completed installment payments and generated TXN references will appear here."
+              />
             ) : (
               <div className="table-wrap">
                 <table>
@@ -846,12 +1021,12 @@ export default function PremiumPaymentPage() {
                   <tbody>
                     {policyDetails.paymentHistory.map((tx) => (
                       <tr key={tx.paymentId}>
-                        <td><code>{tx.transactionReference}</code></td>
+                        <td><code><strong>{tx.transactionReference}</strong></code></td>
                         <td>#{tx.installmentNumber}</td>
                         <td>{tx.paymentDate}</td>
-                        <td><strong>{formatCurrency(tx.amountPaid)}</strong></td>
-                        <td>{formatCurrency(tx.penaltyAmount)}</td>
-                        <td>{tx.paymentMethod}</td>
+                        <td className="tabular-nums"><strong>{formatCurrency(tx.amountPaid)}</strong></td>
+                        <td className="tabular-nums">{formatCurrency(tx.penaltyAmount)}</td>
+                        <td><span className="badge badge-neutral">{tx.paymentMethod.replace(/_/g, ' ')}</span></td>
                       </tr>
                     ))}
                   </tbody>
@@ -862,39 +1037,74 @@ export default function PremiumPaymentPage() {
         </>
       )}
 
-      {showMockGateway && policyDetails && (
-        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="mock-gateway-title">
-          <div className="modal-card">
-            <div className="card-header" style={{ marginBottom: '0.75rem' }}>
-              <div>
-                <h2 id="mock-gateway-title" style={{ margin: 0 }}>
-                  HealthDekho Mock Payment Gateway
-                </h2>
-                <small style={{ color: 'var(--text-muted)' }}>
-                  Simulated payment confirmation window — verify details and confirm to post payment.
-                </small>
+      {/* Mock Payment Gateway Checkout Modal */}
+      <Modal
+        open={Boolean(showMockGateway && policyDetails)}
+        onClose={submitting ? undefined : () => setShowMockGateway(false)}
+        closeOnBackdrop={!submitting}
+        size="lg"
+        title="HealthDekho Payment Checkout"
+        subtitle="Verify payment method, installment breakdown, and confirm to post transaction."
+        headerBadge={<span className="badge badge-info">SIMULATED GATEWAY</span>}
+        footer={
+          <>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={submitting}
+              onClick={() => setShowMockGateway(false)}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={submitting}
+              onClick={handleConfirmMockPayment}
+            >
+              <CheckCircle2 size={16} />
+              <span>{submitting ? 'Confirming Payment...' : `Confirm Payment (${formatCurrency(selectedTotal)})`}</span>
+            </button>
+          </>
+        }
+      >
+        {policyDetails && (
+          <div style={{ display: 'grid', gap: '1rem' }}>
+            <div className="sub-panel">
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '0.5rem', fontSize: '0.86rem' }}>
+                <div><strong>Policy:</strong> <code>{policyDetails.policyNumber}</code></div>
+                <div><strong>Holder:</strong> {policyDetails.customerName}</div>
+                <div><strong>Payment Date:</strong> {paymentDate}</div>
+                <div><strong>Selected Method:</strong> {paymentMethod.replace(/_/g, ' ')}</div>
               </div>
-              <span className="badge badge-info">MOCK CHECKOUT</span>
             </div>
 
-            <div className="sub-panel" style={{ marginBottom: '1rem' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', fontSize: '0.88rem' }}>
-                <div>
-                  <strong>Policy:</strong> {policyDetails.policyNumber}
-                </div>
-                <div>
-                  <strong>Holder:</strong> {policyDetails.customerName}
-                </div>
-                <div>
-                  <strong>Method:</strong> {paymentMethod.replace(/_/g, ' ')}
-                </div>
-                <div>
-                  <strong>Payment Date:</strong> {paymentDate}
-                </div>
+            <div>
+              <div style={{ fontSize: '0.82rem', fontWeight: 700, marginBottom: '0.45rem' }}>
+                Choose Payment Channel
+              </div>
+              <div className="option-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))' }}>
+                {PAYMENT_METHODS.map((m) => {
+                  const Icon = m.icon;
+                  return (
+                    <button
+                      key={m.value}
+                      type="button"
+                      className={`option-card ${paymentMethod === m.value ? 'selected' : ''}`}
+                      onClick={() => setPaymentMethod(m.value)}
+                    >
+                      <span className="option-card-title" style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                        <Icon size={15} color="var(--brand-primary)" />
+                        <span>{m.label}</span>
+                      </span>
+                      <span className="option-card-sub">{m.desc}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
-            <div className="table-wrap" style={{ marginBottom: '1rem' }}>
+            <div className="table-wrap">
               <table>
                 <thead>
                   <tr>
@@ -909,10 +1119,10 @@ export default function PremiumPaymentPage() {
                     <tr key={item.installmentId}>
                       <td>#{item.installmentNumber}</td>
                       <td>{item.billingPeriod}</td>
-                      <td>
+                      <td className="tabular-nums">
                         <strong>{formatCurrency(item.amount)}</strong>
                         {item.penaltyIncluded > 0 && (
-                          <div style={{ fontSize: '0.75rem', color: 'var(--danger)' }}>
+                          <div style={{ fontSize: '0.74rem', color: 'var(--danger)' }}>
                             Includes {formatCurrency(item.penaltyIncluded)} 10% penalty
                           </div>
                         )}
@@ -937,39 +1147,94 @@ export default function PremiumPaymentPage() {
                 display: 'flex',
                 justifyContent: 'space-between',
                 alignItems: 'center',
-                padding: '0.85rem 1rem',
-                background: 'var(--primary-soft)',
-                borderRadius: '8px',
-                marginBottom: '1rem',
+                padding: '0.9rem 1.1rem',
+                background: 'var(--brand-primary-soft)',
+                borderRadius: '10px',
               }}
             >
-              <span style={{ fontWeight: 600, color: 'var(--primary-dark)' }}>Total Payable Now</span>
-              <strong style={{ fontSize: '1.25rem', color: 'var(--primary-dark)' }}>
+              <span style={{ fontWeight: 700, color: 'var(--brand-primary-dark)' }}>Total Payable Now</span>
+              <strong className="tabular-nums" style={{ fontSize: '1.3rem', color: 'var(--brand-primary-dark)' }}>
                 {formatCurrency(selectedTotal)}
               </strong>
             </div>
-
-            <div className="actions-row" style={{ justifyContent: 'flex-end', marginTop: 0 }}>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                disabled={submitting}
-                onClick={() => setShowMockGateway(false)}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={submitting}
-                onClick={handleConfirmMockPayment}
-              >
-                {submitting ? 'Confirming Payment...' : `Confirm Payment (${formatCurrency(selectedTotal)})`}
-              </button>
-            </div>
           </div>
-        </div>
-      )}
-    </div>
+        )}
+      </Modal>
+
+      {/* Post-Payment Transaction Receipt Modal */}
+      <Modal
+        open={Boolean(receiptData)}
+        onClose={() => setReceiptData(null)}
+        size="md"
+        title={
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}>
+            <CheckCircle2 size={21} color="var(--success)" />
+            <span>Payment Receipt</span>
+          </span>
+        }
+        subtitle={receiptData?.message}
+        footer={
+          <>
+            <button type="button" className="btn btn-secondary" onClick={() => window.print()}>
+              <Printer size={15} />
+              <span>Print / Save Receipt</span>
+            </button>
+            <button type="button" className="btn btn-primary" onClick={() => setReceiptData(null)}>
+              Done
+            </button>
+          </>
+        }
+      >
+        {receiptData && (
+          <div style={{ display: 'grid', gap: '0.9rem' }}>
+            <div className="policy-card-meta-grid">
+              <div>
+                <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>Policy</span>
+                <code><strong>{receiptData.policyNumber}</strong></code>
+              </div>
+              <div>
+                <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>Policyholder</span>
+                <strong>{receiptData.customerName}</strong>
+              </div>
+              <div>
+                <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>Payment Date</span>
+                <strong>{receiptData.paymentDate}</strong>
+              </div>
+              <div>
+                <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>Total Paid</span>
+                <strong className="tabular-nums" style={{ color: 'var(--success)', fontSize: '1.05rem' }}>
+                  {formatCurrency(receiptData.totalPaid)}
+                </strong>
+              </div>
+            </div>
+
+            {receiptData.transactions?.length > 0 && (
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Transaction Ref</th>
+                      <th>Installment</th>
+                      <th>Amount</th>
+                      <th>Method</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {receiptData.transactions.map((tx) => (
+                      <tr key={tx.paymentId || tx.transactionReference}>
+                        <td><code><strong>{tx.transactionReference}</strong></code></td>
+                        <td>#{tx.installmentNumber}</td>
+                        <td className="tabular-nums">{formatCurrency(tx.amountPaid)}</td>
+                        <td>{tx.paymentMethod?.replace(/_/g, ' ')}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+      </Modal>
+    </AnimatedPage>
   );
 }

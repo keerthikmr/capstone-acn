@@ -10,6 +10,19 @@ export function AuthProvider({ children }) {
   });
   const [token, setToken] = useState(() => localStorage.getItem('hd_token'));
   const [loading, setLoading] = useState(Boolean(localStorage.getItem('hd_token')));
+  const [sessionExpiredNotice, setSessionExpiredNotice] = useState(false);
+
+  useEffect(() => {
+    const onExpired = () => {
+      localStorage.removeItem('hd_token');
+      localStorage.removeItem('hd_user');
+      setToken(null);
+      setUser(null);
+      setSessionExpiredNotice(true);
+    };
+    window.addEventListener('hd:session-expired', onExpired);
+    return () => window.removeEventListener('hd:session-expired', onExpired);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -48,6 +61,7 @@ export function AuthProvider({ children }) {
     const { token: jwt, customer } = response.data;
     localStorage.setItem('hd_token', jwt);
     localStorage.setItem('hd_user', JSON.stringify(customer));
+    setSessionExpiredNotice(false);
     setToken(jwt);
     setUser(customer);
     return customer;
@@ -56,9 +70,12 @@ export function AuthProvider({ children }) {
   const logout = () => {
     localStorage.removeItem('hd_token');
     localStorage.removeItem('hd_user');
+    setSessionExpiredNotice(false);
     setToken(null);
     setUser(null);
   };
+
+  const clearSessionExpiredNotice = () => setSessionExpiredNotice(false);
 
   const updateSelfSession = (updatedCustomer, refreshedToken) => {
     if (refreshedToken) {
@@ -85,6 +102,8 @@ export function AuthProvider({ children }) {
         token,
         loading,
         isAuthenticated: Boolean(token && user),
+        sessionExpiredNotice,
+        clearSessionExpiredNotice,
         login,
         logout,
         updateSelfSession,

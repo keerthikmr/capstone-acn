@@ -23,9 +23,7 @@ apiClient.interceptors.response.use(
     if (error.response?.status === 401 && !error.config?.url?.includes('/auth/login')) {
       localStorage.removeItem('hd_token');
       localStorage.removeItem('hd_user');
-      if (window.location.pathname !== '/login') {
-        window.location.href = '/login';
-      }
+      window.dispatchEvent(new CustomEvent('hd:session-expired'));
     }
     return Promise.reject(error);
   }
