@@ -10,7 +10,6 @@ import {
   LogOut,
   Search,
   Sparkles,
-  Users,
   X,
 } from 'lucide-react';
 
@@ -20,9 +19,8 @@ const NAV_GROUPS = [
     items: [{ to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard }],
   },
   {
-    label: 'Coverage & Family',
+    label: 'Coverage & Advisory',
     items: [
-      { to: '/policy-holders', label: 'Policy Holders', icon: Users },
       { to: '/recommendations', label: 'AI Advisor', icon: Sparkles },
       { to: '/register-policy', label: 'Register Policy', icon: FilePlus2 },
     ],

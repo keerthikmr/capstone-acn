@@ -23,8 +23,8 @@ public interface InsuranceClaimRepository
 
     boolean existsByPolicyPolicyId(Long policyId);
 
-    boolean existsByCustomerCustomerId(Long customerId);
+    boolean existsByClaimNumberIgnoreCase(String claimNumber);
 
-    @Query(value = "SELECT nextval('claim_number_seq')", nativeQuery = true)
-    Long nextClaimSequence();
+    @Query("SELECT COALESCE(MAX(c.claimId), 0) FROM InsuranceClaim c")
+    Long findMaxClaimId();
 }

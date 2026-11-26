@@ -15,6 +15,8 @@ import com.healthdekho.ims.entity.ClaimStatus;
 import com.healthdekho.ims.entity.CustomerPolicy;
 import com.healthdekho.ims.entity.DocumentStatus;
 import com.healthdekho.ims.entity.InsuranceClaim;
+import com.healthdekho.ims.entity.PolicyValidityStatus;
+import com.healthdekho.ims.entity.PremiumComplianceStatus;
 import com.healthdekho.ims.exception.BusinessValidationException;
 import com.healthdekho.ims.exception.ResourceNotFoundException;
 import com.healthdekho.ims.repository.ClaimAssessmentRepository;
@@ -41,7 +43,7 @@ import java.util.Locale;
 
 /**
  * Orchestrates claim registration, deterministic compliance checks, Spring AI advisory summaries,
- * document verification, and controlled approval decisions.
+ * document verification, and controlled approval decisions (persisted 1:1 to PDF Section 5.4).
  */
 @Service
 public class ClaimService {
@@ -50,7 +52,6 @@ public class ClaimService {
     private final ClaimAssessmentRepository assessmentRepository;
     private final ClaimDecisionRepository decisionRepository;
     private final CustomerPolicyRepository policyRepository;
-    private final CustomerManagementService customerManagementService;
     private final ClaimComplianceService complianceService;
     private final SpringAiClaimAssessmentAdvisor aiAssessmentAdvisor;
     private final String modelVersion;
@@ -61,7 +62,6 @@ public class ClaimService {
             ClaimAssessmentRepository assessmentRepository,
             ClaimDecisionRepository decisionRepository,
             CustomerPolicyRepository policyRepository,
-            CustomerManagementService customerManagementService,
             ClaimComplianceService complianceService,
             SpringAiClaimAssessmentAdvisor aiAssessmentAdvisor,
             @Value("${app.ai.model-version:deployment-v1}") String modelVersion,
@@ -71,7 +71,6 @@ public class ClaimService {
         this.assessmentRepository = assessmentRepository;
         this.decisionRepository = decisionRepository;
         this.policyRepository = policyRepository;
-        this.customerManagementService = customerManagementService;
         this.complianceService = complianceService;
         this.aiAssessmentAdvisor = aiAssessmentAdvisor;
         this.modelVersion = modelVersion;
@@ -85,7 +84,7 @@ public class ClaimService {
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Policy not found with identifier: " + policyNumber));
 
-        if (!customerManagementService.canAccessCustomer(user, policy.getCustomer())) {
+        if (!user.isAdmin() && !policy.getCustomer().getCustomerId().equals(user.getCustomerId())) {
             throw new AccessDeniedException(
                     "You are not authorized to file a claim for policy " + policy.getPolicyNumber());
         }
@@ -109,7 +108,6 @@ public class ClaimService {
         claim.setDocumentStatus(
                 request.supportingDocumentsAvailable() ? DocumentStatus.AVAILABLE : DocumentStatus.NOT_AVAILABLE
         );
-        claim.setDocumentVerified(false);
         claim.setClaimStatus(
                 request.supportingDocumentsAvailable() ? ClaimStatus.PENDING_REVIEW : ClaimStatus.PENDING_DOCUMENTS
         );
@@ -131,15 +129,11 @@ public class ClaimService {
         int safePage = Math.max(page, 0);
         int safeSize = Math.min(Math.max(size, 1), 50);
 
-        List<Long> authorizedCustomerIds = user.isAdmin()
-                ? List.of()
-                : customerManagementService.getAuthorizedCustomerIds(user.getCustomerId());
-
         Specification<InsuranceClaim> spec = (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
 
             if (!user.isAdmin()) {
-                predicates.add(root.get("customer").get("customerId").in(authorizedCustomerIds));
+                predicates.add(cb.equal(root.get("customer").get("customerId"), user.getCustomerId()));
             }
             if (claimStatus != null) {
                 predicates.add(cb.equal(root.get("claimStatus"), claimStatus));
@@ -193,11 +187,9 @@ public class ClaimService {
     public ClaimDetailDto assessClaim(String claimNumber, AuthenticatedUser user) {
         InsuranceClaim claim = loadAuthorizedClaim(claimNumber, user);
         if (claim.getClaimStatus() != ClaimStatus.APPROVED && claim.getClaimStatus() != ClaimStatus.REJECTED) {
-            claim.setClaimStatus(
-                    claim.getDocumentStatus() == DocumentStatus.AVAILABLE
-                            ? ClaimStatus.PENDING_REVIEW
-                            : ClaimStatus.PENDING_DOCUMENTS
-            );
+            boolean docsPresent = claim.getDocumentStatus() == DocumentStatus.AVAILABLE
+                    || claim.getDocumentStatus() == DocumentStatus.VERIFIED;
+            claim.setClaimStatus(docsPresent ? ClaimStatus.PENDING_REVIEW : ClaimStatus.PENDING_DOCUMENTS);
             claimRepository.save(claim);
         }
         assessClaimInternal(claim);
@@ -221,15 +213,21 @@ public class ClaimService {
             );
         }
 
-        boolean verified = request.documentStatus() == DocumentStatus.AVAILABLE && request.documentVerified();
-        claim.setDocumentStatus(request.documentStatus());
-        claim.setDocumentVerified(verified);
+        DocumentStatus persistedStatus;
+        if (request.documentStatus() == DocumentStatus.NOT_AVAILABLE) {
+            persistedStatus = DocumentStatus.NOT_AVAILABLE;
+        } else if (request.documentVerified()) {
+            persistedStatus = DocumentStatus.VERIFIED;
+        } else {
+            persistedStatus = DocumentStatus.AVAILABLE;
+        }
+        claim.setDocumentStatus(persistedStatus);
 
         if (claim.getClaimStatus() != ClaimStatus.REJECTED) {
             claim.setClaimStatus(
-                    request.documentStatus() == DocumentStatus.AVAILABLE
-                            ? ClaimStatus.PENDING_REVIEW
-                            : ClaimStatus.PENDING_DOCUMENTS
+                    persistedStatus == DocumentStatus.NOT_AVAILABLE
+                            ? ClaimStatus.PENDING_DOCUMENTS
+                            : ClaimStatus.PENDING_REVIEW
             );
         }
 
@@ -266,7 +264,6 @@ public class ClaimService {
             }
         }
 
-        // Ensure at least one assessment exists against current state if none recorded yet
         if (assessmentRepository.findTopByClaimClaimIdOrderByAssessedAtDescAssessmentIdDesc(claim.getClaimId()).isEmpty()) {
             assessClaimInternal(claim);
         }
@@ -291,16 +288,11 @@ public class ClaimService {
         ClaimAssessment assessment = new ClaimAssessment();
         assessment.setClaim(claim);
         assessment.setPremiumCompliance(compliance.premiumCompliance());
-        assessment.setPaymentDefault(compliance.paymentDefault());
         assessment.setPolicyValidity(compliance.policyValidity());
         assessment.setDocumentVerified(compliance.documentVerified());
-        assessment.setDeterministicEligible(compliance.deterministicEligible());
-        assessment.setValidationReasons(compliance.summaryText());
         assessment.setAiSummary(advice.summary());
         assessment.setModelName(advice.modelName());
         assessment.setModelVersion(modelVersion);
-        assessment.setPromptVersion(claimPromptVersion);
-        assessment.setAiFallbackUsed(advice.fallbackUsed());
         return assessmentRepository.save(assessment);
     }
 
@@ -308,16 +300,25 @@ public class ClaimService {
         InsuranceClaim claim = claimRepository.findByClaimNumberIgnoreCase(claimNumber.trim())
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Claim not found with identifier: " + claimNumber));
-        if (!customerManagementService.canAccessCustomer(user, claim.getCustomer())) {
+        if (!user.isAdmin() && !claim.getCustomer().getCustomerId().equals(user.getCustomerId())) {
             throw new AccessDeniedException(
                     "You are not authorized to access claim " + claim.getClaimNumber());
         }
         return claim;
     }
 
-    private String generateClaimNumber(LocalDate claimDate) {
-        Long seq = claimRepository.nextClaimSequence();
-        return String.format("CLM-%d-%04d", claimDate.getYear(), seq);
+    private synchronized String generateClaimNumber(LocalDate claimDate) {
+        long candidate = claimRepository.findMaxClaimId() + 1;
+        String claimNumber = String.format("CLM-%d-%04d", claimDate.getYear(), candidate);
+        while (claimRepository.existsByClaimNumberIgnoreCase(claimNumber)) {
+            candidate++;
+            claimNumber = String.format("CLM-%d-%04d", claimDate.getYear(), candidate);
+        }
+        return claimNumber;
+    }
+
+    private DocumentStatus toApiDocumentStatus(DocumentStatus status) {
+        return status == DocumentStatus.VERIFIED ? DocumentStatus.AVAILABLE : status;
     }
 
     private ClaimSummaryDto toSummaryDto(InsuranceClaim claim) {
@@ -325,13 +326,13 @@ public class ClaimService {
                 claim.getClaimId(),
                 claim.getClaimNumber(),
                 claim.getPolicy().getPolicyNumber(),
-                claim.getPolicy().getEffectivePolicyName(),
+                claim.getPolicy().getProduct().getPolicyName(),
                 claim.getCustomer().getCustomerId(),
                 claim.getCustomer().getFullName(),
                 claim.getClaimDate(),
                 claim.getClaimAmount(),
                 claim.getPolicy().getSumInsured(),
-                claim.getDocumentStatus(),
+                toApiDocumentStatus(claim.getDocumentStatus()),
                 claim.isDocumentVerified(),
                 claim.getClaimStatus(),
                 claim.getSubmittedAt()
@@ -339,10 +340,11 @@ public class ClaimService {
     }
 
     private ClaimDetailDto buildClaimDetailDto(InsuranceClaim claim) {
+        ClaimComplianceService.ComplianceEvaluation currentCompliance = complianceService.evaluate(claim);
         List<ClaimAssessmentDto> assessments = assessmentRepository
                 .findByClaimClaimIdOrderByAssessedAtDescAssessmentIdDesc(claim.getClaimId())
                 .stream()
-                .map(this::toAssessmentDto)
+                .map(a -> toAssessmentDto(a, currentCompliance))
                 .toList();
 
         List<ClaimDecisionDto> decisions = decisionRepository
@@ -358,7 +360,7 @@ public class ClaimService {
                 claim.getClaimNumber(),
                 claim.getPolicy().getPolicyId(),
                 claim.getPolicy().getPolicyNumber(),
-                claim.getPolicy().getEffectivePolicyName(),
+                claim.getPolicy().getProduct().getPolicyName(),
                 claim.getPolicy().getProduct().getPolicyType().name(),
                 claim.getPolicy().getStartDate(),
                 claim.getPolicy().getMaturityDate(),
@@ -369,7 +371,7 @@ public class ClaimService {
                 claim.getClaimDate(),
                 claim.getClaimAmount(),
                 claim.getDescription(),
-                claim.getDocumentStatus(),
+                toApiDocumentStatus(claim.getDocumentStatus()),
                 claim.isDocumentVerified(),
                 claim.getClaimStatus(),
                 claim.getSubmittedAt(),
@@ -379,20 +381,32 @@ public class ClaimService {
         );
     }
 
-    private ClaimAssessmentDto toAssessmentDto(ClaimAssessment assessment) {
+    private ClaimAssessmentDto toAssessmentDto(
+            ClaimAssessment assessment,
+            ClaimComplianceService.ComplianceEvaluation currentCompliance
+    ) {
+        boolean paymentDefault = assessment.getPremiumCompliance() != PremiumComplianceStatus.COMPLIANT;
+        boolean deterministicEligible = assessment.getPremiumCompliance() == PremiumComplianceStatus.COMPLIANT
+                && assessment.getPolicyValidity() == PolicyValidityStatus.VALID
+                && assessment.isDocumentVerified()
+                && currentCompliance.amountWithinSumInsured();
+        boolean fallbackUsed = assessment.getModelName() != null
+                && (assessment.getModelName().toLowerCase(Locale.ROOT).contains("fallback")
+                || assessment.getModelName().toLowerCase(Locale.ROOT).contains("mock"));
+
         return new ClaimAssessmentDto(
                 assessment.getAssessmentId(),
                 assessment.getPremiumCompliance(),
-                assessment.isPaymentDefault(),
+                paymentDefault,
                 assessment.getPolicyValidity(),
                 assessment.isDocumentVerified(),
-                assessment.isDeterministicEligible(),
-                assessment.getValidationReasons(),
+                deterministicEligible,
+                currentCompliance.summaryText(),
                 assessment.getAiSummary(),
                 assessment.getModelName(),
                 assessment.getModelVersion(),
-                assessment.getPromptVersion(),
-                assessment.isAiFallbackUsed(),
+                claimPromptVersion,
+                fallbackUsed,
                 assessment.getAssessedAt()
         );
     }

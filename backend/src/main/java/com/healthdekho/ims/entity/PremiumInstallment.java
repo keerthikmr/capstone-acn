@@ -17,7 +17,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 
 /**
- * Scheduled premium installment obligation belonging to a customer policy.
+ * Scheduled premium installment obligation belonging to a customer policy (mapped 1:1 to PDF schema).
  */
 @Entity
 @Table(
@@ -49,9 +49,6 @@ public class PremiumInstallment {
 
     @Column(name = "scheduled_amount", nullable = false, precision = 19, scale = 2)
     private BigDecimal scheduledAmount;
-
-    @Column(name = "penalty_amount", nullable = false, precision = 19, scale = 2)
-    private BigDecimal penaltyAmount = BigDecimal.ZERO;
 
     @Column(name = "paid_amount", nullable = false, precision = 19, scale = 2)
     private BigDecimal paidAmount = BigDecimal.ZERO;
@@ -106,14 +103,6 @@ public class PremiumInstallment {
 
     public void setScheduledAmount(BigDecimal scheduledAmount) {
         this.scheduledAmount = scheduledAmount;
-    }
-
-    public BigDecimal getPenaltyAmount() {
-        return penaltyAmount;
-    }
-
-    public void setPenaltyAmount(BigDecimal penaltyAmount) {
-        this.penaltyAmount = penaltyAmount;
     }
 
     public BigDecimal getPaidAmount() {

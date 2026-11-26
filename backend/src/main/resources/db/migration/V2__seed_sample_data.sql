@@ -1,12 +1,11 @@
--- HealthDekho Sample Seed Data (Aligned with Section 5.5; excludes Future Enhancement FE-1)
--- Default password for all seeded accounts: Password@123
+-- HealthDekho Sample Seed Data (Aligned with capstone-req.pdf Section 5.5; excludes FE-1)
+-- Default password for all seeded customer accounts: Password@123
 
-INSERT INTO customer (customer_id, email, password_hash, full_name, date_of_birth, phone, role, status)
+INSERT INTO customer (customer_id, email, password_hash, full_name, date_of_birth, phone, status)
 VALUES
-    (1001, 'aarav.sharma@example.com', '$2a$10$XAyZiZPNCnQmd/yifwJrq.mhSmyxkhy7DI9Eanu0xtzN1PrEAU.XC', 'Aarav Sharma', '1990-04-15', '9876501001', 'CUSTOMER', 'ACTIVE'),
-    (1002, 'meera.iyer@example.com', '$2a$10$XAyZiZPNCnQmd/yifwJrq.mhSmyxkhy7DI9Eanu0xtzN1PrEAU.XC', 'Meera Iyer', '1985-09-22', '9876501002', 'CUSTOMER', 'ACTIVE'),
-    (1003, 'rohan.verma@example.com', '$2a$10$XAyZiZPNCnQmd/yifwJrq.mhSmyxkhy7DI9Eanu0xtzN1PrEAU.XC', 'Rohan Verma', '2000-01-10', '9876501003', 'CUSTOMER', 'ACTIVE'),
-    (1004, 'ops.admin@healthdekho.com', '$2a$10$XAyZiZPNCnQmd/yifwJrq.mhSmyxkhy7DI9Eanu0xtzN1PrEAU.XC', 'Operations Admin', '1988-06-01', '9876501000', 'ADMIN', 'ACTIVE');
+    (1001, 'aarav.sharma@example.com', '$2a$10$XAyZiZPNCnQmd/yifwJrq.mhSmyxkhy7DI9Eanu0xtzN1PrEAU.XC', 'Aarav Sharma', '1990-04-15', '9876501001', 'ACTIVE'),
+    (1002, 'meera.iyer@example.com', '$2a$10$XAyZiZPNCnQmd/yifwJrq.mhSmyxkhy7DI9Eanu0xtzN1PrEAU.XC', 'Meera Iyer', '1985-09-22', '9876501002', 'ACTIVE'),
+    (1003, 'rohan.verma@example.com', '$2a$10$XAyZiZPNCnQmd/yifwJrq.mhSmyxkhy7DI9Eanu0xtzN1PrEAU.XC', 'Rohan Verma', '2000-01-10', '9876501003', 'ACTIVE');
 
 INSERT INTO insurance_product (product_id, product_code, policy_name, policy_type, term_months, premium_frequency, premium_amount, sum_insured, min_entry_age, max_entry_age, active)
 VALUES
@@ -21,12 +20,12 @@ VALUES
     (3001, 'HDP-2026-0001', 1001, 2001, '2026-11-20', '2046-11-19', 'MONTHLY', 1250.00, 5000000.00, 300000.00, 'ACTIVE'),
     (3002, 'HDP-2026-0002', 1002, 2002, '2026-11-20', '2027-11-19', 'YEARLY', 18000.00, 1000000.00, 18000.00, 'FULLY_PAID');
 
-INSERT INTO premium_installment (installment_id, policy_id, installment_number, due_date, grace_period_end_date, scheduled_amount, penalty_amount, paid_amount, payment_status)
+INSERT INTO premium_installment (installment_id, policy_id, installment_number, due_date, grace_period_end_date, scheduled_amount, paid_amount, payment_status)
 VALUES
-    (4001, 3001, 1, '2026-11-20', '2026-12-20', 1250.00, 0.00, 1250.00, 'PAID'),
-    (4002, 3001, 2, '2026-12-20', '2027-01-20', 1250.00, 0.00, 500.00, 'PARTIALLY_PAID'),
-    (4003, 3001, 3, '2027-01-20', '2027-02-20', 1250.00, 0.00, 0.00, 'PENDING'),
-    (4004, 3002, 1, '2026-11-20', '2026-12-20', 18000.00, 0.00, 18000.00, 'PAID');
+    (4001, 3001, 1, '2026-11-20', '2026-12-20', 1250.00, 1250.00, 'PAID'),
+    (4002, 3001, 2, '2026-12-20', '2027-01-20', 1250.00, 500.00, 'PARTIALLY_PAID'),
+    (4003, 3001, 3, '2027-01-20', '2027-02-20', 1250.00, 0.00, 'PENDING'),
+    (4004, 3002, 1, '2026-11-20', '2026-12-20', 18000.00, 18000.00, 'PAID');
 
 INSERT INTO premium_payment (payment_id, installment_id, transaction_reference, payment_date, amount_paid, penalty_amount, payment_method)
 VALUES
@@ -52,3 +51,33 @@ ALTER TABLE premium_installment ALTER COLUMN installment_id RESTART WITH 4010;
 ALTER TABLE premium_payment ALTER COLUMN payment_id RESTART WITH 5010;
 ALTER TABLE ai_recommendation_request ALTER COLUMN recommendation_request_id RESTART WITH 6010;
 ALTER TABLE ai_recommendation_item ALTER COLUMN recommendation_item_id RESTART WITH 7010;
+
+-- Section 5.5.8 FE-1 Sample Data (aligned 1:1 with Section 5.4 columns)
+INSERT INTO insurance_claim (
+    claim_id, claim_number, policy_id, customer_id, claim_date, claim_amount,
+    description, document_status, claim_status, submitted_at
+) VALUES (
+    8001, 'CLM-2027-0001', 3002, 1002, '2027-03-15', 85000.00,
+    'Hospitalization claim for inpatient treatment and diagnostic procedures.',
+    'VERIFIED', 'APPROVED', TIMESTAMP WITH TIME ZONE '2027-03-15 10:15:00+05:30'
+);
+
+INSERT INTO claim_assessment (
+    assessment_id, claim_id, premium_compliance, policy_validity, document_verified,
+    ai_summary, model_name, model_version, assessed_at
+) VALUES (
+    8101, 8001, 'COMPLIANT', 'VALID', TRUE,
+    'Policy and payment checks passed; manual review required.',
+    'configured-chat-model', 'deployment-v1', TIMESTAMP WITH TIME ZONE '2027-03-15 10:15:05+05:30'
+);
+
+INSERT INTO claim_decision (
+    decision_id, claim_id, final_status, decision_reasons, processing_user_id, decision_timestamp
+) VALUES (
+    8201, 8001, 'APPROVED', 'All mandatory deterministic conditions satisfied.',
+    'OPS-USER-101', TIMESTAMP WITH TIME ZONE '2027-03-16 14:30:00+05:30'
+);
+
+ALTER TABLE insurance_claim ALTER COLUMN claim_id RESTART WITH 8010;
+ALTER TABLE claim_assessment ALTER COLUMN assessment_id RESTART WITH 8110;
+ALTER TABLE claim_decision ALTER COLUMN decision_id RESTART WITH 8210;

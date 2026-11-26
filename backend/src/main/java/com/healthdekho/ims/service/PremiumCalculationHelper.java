@@ -4,37 +4,56 @@ import com.healthdekho.ims.entity.CustomerPolicy;
 import com.healthdekho.ims.entity.PaymentStatus;
 import com.healthdekho.ims.entity.PolicyStatus;
 import com.healthdekho.ims.entity.PremiumInstallment;
+import com.healthdekho.ims.entity.PremiumPayment;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * Deterministic financial and status calculation helpers for policies and premium installments.
  */
-final class PremiumCalculationHelper {
+public final class PremiumCalculationHelper {
 
     static final BigDecimal LATE_PENALTY_RATE = new BigDecimal("0.10");
 
     private PremiumCalculationHelper() {
     }
 
-    static BigDecimal calculateInstallmentOutstanding(PremiumInstallment installment) {
+    public static Map<Long, BigDecimal> aggregateRecordedPenalties(List<PremiumPayment> payments) {
+        return payments.stream()
+                .collect(Collectors.groupingBy(
+                        p -> p.getInstallment().getInstallmentId(),
+                        Collectors.reducing(BigDecimal.ZERO, PremiumPayment::getPenaltyAmount, BigDecimal::add)
+                ));
+    }
+
+    public static BigDecimal getRecordedPenalty(PremiumInstallment installment, Map<Long, BigDecimal> recordedPenalties) {
+        return recordedPenalties.getOrDefault(installment.getInstallmentId(), BigDecimal.ZERO);
+    }
+
+    public static BigDecimal calculateInstallmentOutstanding(PremiumInstallment installment, BigDecimal recordedPenalty) {
         return installment.getScheduledAmount()
-                .add(installment.getPenaltyAmount())
+                .add(recordedPenalty)
                 .subtract(installment.getPaidAmount())
                 .max(BigDecimal.ZERO);
     }
 
-    static BigDecimal calculatePotentialPenalty(PremiumInstallment installment, LocalDate paymentDate) {
+    static BigDecimal calculatePotentialPenalty(
+            PremiumInstallment installment,
+            BigDecimal recordedPenalty,
+            LocalDate paymentDate
+    ) {
         if (installment.getPaymentStatus() == PaymentStatus.PAID) {
             return BigDecimal.ZERO;
         }
         if (!paymentDate.isAfter(installment.getGracePeriodEndDate())) {
             return BigDecimal.ZERO;
         }
-        if (installment.getPenaltyAmount().compareTo(BigDecimal.ZERO) > 0) {
+        if (recordedPenalty.compareTo(BigDecimal.ZERO) > 0) {
             return BigDecimal.ZERO;
         }
         BigDecimal unpaidPrincipal = installment.getScheduledAmount()
@@ -43,8 +62,12 @@ final class PremiumCalculationHelper {
         return unpaidPrincipal.multiply(LATE_PENALTY_RATE).setScale(2, RoundingMode.HALF_UP);
     }
 
-    static PaymentStatus resolveEffectiveStatus(PremiumInstallment installment, LocalDate referenceDate) {
-        BigDecimal outstanding = calculateInstallmentOutstanding(installment);
+    static PaymentStatus resolveEffectiveStatus(
+            PremiumInstallment installment,
+            BigDecimal recordedPenalty,
+            LocalDate referenceDate
+    ) {
+        BigDecimal outstanding = calculateInstallmentOutstanding(installment, recordedPenalty);
         if (installment.getPaymentStatus() == PaymentStatus.PAID || outstanding.compareTo(BigDecimal.ZERO) == 0) {
             return PaymentStatus.PAID;
         }
@@ -60,6 +83,7 @@ final class PremiumCalculationHelper {
     static PaymentStatus resolvePolicyPaymentStatus(
             CustomerPolicy policy,
             List<PremiumInstallment> installments,
+            Map<Long, BigDecimal> recordedPenalties,
             LocalDate referenceDate
     ) {
         if (policy.getStatus() == PolicyStatus.FULLY_PAID) {
@@ -70,7 +94,7 @@ final class PremiumCalculationHelper {
         }
 
         List<PaymentStatus> statuses = installments.stream()
-                .map(inst -> resolveEffectiveStatus(inst, referenceDate))
+                .map(inst -> resolveEffectiveStatus(inst, getRecordedPenalty(inst, recordedPenalties), referenceDate))
                 .toList();
 
         boolean allPaid = statuses.stream().allMatch(status -> status == PaymentStatus.PAID);
@@ -93,17 +117,21 @@ final class PremiumCalculationHelper {
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
-    static BigDecimal sumPenaltyAmount(List<PremiumInstallment> installments) {
+    static BigDecimal sumPenaltyAmount(
+            List<PremiumInstallment> installments,
+            Map<Long, BigDecimal> recordedPenalties
+    ) {
         return installments.stream()
-                .map(PremiumInstallment::getPenaltyAmount)
+                .map(inst -> getRecordedPenalty(inst, recordedPenalties))
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     static BigDecimal calculateRemainingPolicyBalance(
             CustomerPolicy policy,
-            List<PremiumInstallment> installments
+            List<PremiumInstallment> installments,
+            Map<Long, BigDecimal> recordedPenalties
     ) {
-        BigDecimal totalPenalty = sumPenaltyAmount(installments);
+        BigDecimal totalPenalty = sumPenaltyAmount(installments, recordedPenalties);
         BigDecimal totalPaid = sumPaidAmount(installments);
         return policy.getTotalPremiumPayable()
                 .add(totalPenalty)

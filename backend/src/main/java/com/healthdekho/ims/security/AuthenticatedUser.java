@@ -11,7 +11,7 @@ import java.util.Collection;
 import java.util.List;
 
 /**
- * Spring Security principal wrapping the authenticated HealthDekho customer.
+ * Spring Security principal wrapping an authenticated HealthDekho customer or in-memory operations admin.
  */
 public class AuthenticatedUser implements UserDetails {
 
@@ -27,8 +27,24 @@ public class AuthenticatedUser implements UserDetails {
         this.email = customer.getEmail();
         this.passwordHash = customer.getPasswordHash();
         this.fullName = customer.getFullName();
-        this.role = customer.getRole();
+        this.role = customer.getRole() != null ? customer.getRole() : Role.CUSTOMER;
         this.active = customer.getStatus() == CustomerStatus.ACTIVE;
+    }
+
+    public AuthenticatedUser(
+            Long customerId,
+            String email,
+            String passwordHash,
+            String fullName,
+            Role role,
+            boolean active
+    ) {
+        this.customerId = customerId;
+        this.email = email;
+        this.passwordHash = passwordHash;
+        this.fullName = fullName;
+        this.role = role;
+        this.active = active;
     }
 
     public Long getCustomerId() {

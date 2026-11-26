@@ -15,12 +15,13 @@
     <artifactId>healthdekho-ims</artifactId>
     <version>1.0.0</version>
     <name>HealthDekho Insurance Management System</name>
-    <description>Enterprise Insurance Management System with Spring Boot 3.5.7, Java 21, PostgreSQL, and Spring AI</description>
+    <description>Enterprise Insurance Management System with Spring Boot 3.5.7, Java 21, PostgreSQL, and Spring AI Bedrock</description>
 
     <properties>
         <java.version>21</java.version>
         <maven.compiler.release>21</maven.compiler.release>
         <spring-ai.version>1.1.8</spring-ai.version>
+        <awssdk.version>2.36.3</awssdk.version>
         <jjwt.version>0.12.6</jjwt.version>
     </properties>
 
@@ -72,10 +73,15 @@
             <scope>runtime</scope>
         </dependency>
 
-        <!-- Spring AI (OpenAI-compatible starter) -->
+        <!-- Spring AI (AWS Bedrock Converse) & AWS Secrets Manager -->
         <dependency>
             <groupId>org.springframework.ai</groupId>
-            <artifactId>spring-ai-starter-model-openai</artifactId>
+            <artifactId>spring-ai-starter-model-bedrock-converse</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>software.amazon.awssdk</groupId>
+            <artifactId>secretsmanager</artifactId>
+            <version>${awssdk.version}</version>
         </dependency>
 
         <!-- JWT -->

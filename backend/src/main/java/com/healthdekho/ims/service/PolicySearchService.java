@@ -6,9 +6,11 @@ import com.healthdekho.ims.entity.Customer;
 import com.healthdekho.ims.entity.CustomerPolicy;
 import com.healthdekho.ims.entity.PaymentStatus;
 import com.healthdekho.ims.entity.PremiumInstallment;
+import com.healthdekho.ims.entity.PremiumPayment;
 import com.healthdekho.ims.exception.BusinessValidationException;
 import com.healthdekho.ims.repository.CustomerPolicyRepository;
 import com.healthdekho.ims.repository.PremiumInstallmentRepository;
+import com.healthdekho.ims.repository.PremiumPaymentRepository;
 import com.healthdekho.ims.security.AuthenticatedUser;
 import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.JoinType;
@@ -37,13 +39,16 @@ public class PolicySearchService {
 
     private final CustomerPolicyRepository customerPolicyRepository;
     private final PremiumInstallmentRepository installmentRepository;
+    private final PremiumPaymentRepository paymentRepository;
 
     public PolicySearchService(
             CustomerPolicyRepository customerPolicyRepository,
-            PremiumInstallmentRepository installmentRepository
+            PremiumInstallmentRepository installmentRepository,
+            PremiumPaymentRepository paymentRepository
     ) {
         this.customerPolicyRepository = customerPolicyRepository;
         this.installmentRepository = installmentRepository;
+        this.paymentRepository = paymentRepository;
     }
 
     @Transactional(readOnly = true)
@@ -81,11 +86,17 @@ public class PolicySearchService {
                 : installmentRepository.findByPolicyPolicyIdIn(policyIds).stream()
                         .collect(Collectors.groupingBy(inst -> inst.getPolicy().getPolicyId()));
 
+        List<PremiumPayment> payments = policyIds.isEmpty()
+                ? List.of()
+                : paymentRepository.findByInstallmentPolicyPolicyIdIn(policyIds);
+        Map<Long, BigDecimal> recordedPenalties = PremiumCalculationHelper.aggregateRecordedPenalties(payments);
+
         LocalDate today = LocalDate.now();
         List<PolicySearchResultDto> results = policyPage.getContent().stream()
                 .map(policy -> toSearchResultDto(
                         policy,
                         installmentsByPolicy.getOrDefault(policy.getPolicyId(), List.of()),
+                        recordedPenalties,
                         today
                 ))
                 .toList();
@@ -131,11 +142,7 @@ public class PolicySearchService {
 
             List<Predicate> predicates = new ArrayList<>();
             if (!user.isAdmin()) {
-                Join<Customer, Customer> managerJoin = customerJoin.join("managedBy", JoinType.LEFT);
-                predicates.add(cb.or(
-                        cb.equal(customerJoin.get("customerId"), user.getCustomerId()),
-                        cb.equal(managerJoin.get("customerId"), user.getCustomerId())
-                ));
+                predicates.add(cb.equal(customerJoin.get("customerId"), user.getCustomerId()));
             }
             if (policyNumber != null) {
                 predicates.add(cb.equal(cb.lower(root.get("policyNumber")), policyNumber.toLowerCase()));
@@ -153,13 +160,17 @@ public class PolicySearchService {
     private PolicySearchResultDto toSearchResultDto(
             CustomerPolicy policy,
             List<PremiumInstallment> installments,
+            Map<Long, BigDecimal> recordedPenalties,
             LocalDate referenceDate
     ) {
         BigDecimal totalPaid = PremiumCalculationHelper.sumPaidAmount(installments);
-        BigDecimal remaining = PremiumCalculationHelper.calculateRemainingPolicyBalance(policy, installments);
+        BigDecimal remaining = PremiumCalculationHelper.calculateRemainingPolicyBalance(
+                policy, installments, recordedPenalties
+        );
         PaymentStatus paymentStatus = PremiumCalculationHelper.resolvePolicyPaymentStatus(
                 policy,
                 installments,
+                recordedPenalties,
                 referenceDate
         );
 
@@ -168,16 +179,14 @@ public class PolicySearchService {
                 policy.getPolicyNumber(),
                 policy.getCustomer().getFullName(),
                 policy.getCustomer().getDateOfBirth(),
-                policy.getEffectivePolicyName(),
+                policy.getProduct().getPolicyName(),
                 policy.getProduct().getPolicyType(),
                 policy.getStartDate(),
                 policy.getMaturityDate(),
                 policy.getTotalPremiumPayable(),
                 paymentStatus,
                 totalPaid,
-                remaining,
-                policy.isCustomized(),
-                policy.getCustomizationSummary()
+                remaining
         );
     }
 

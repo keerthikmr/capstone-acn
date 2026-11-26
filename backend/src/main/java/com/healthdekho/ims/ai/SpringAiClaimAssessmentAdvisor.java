@@ -13,7 +13,7 @@ import java.util.Optional;
 
 /**
  * Spring AI claim assessment advisor using tool calling to inspect policy, payment, and document records.
- * Strictly advisory: AI output or AI service failures never override deterministic rules or approve claims.
+ * Uses AWS Bedrock Converse in production and deterministic fallback in mock-ai / offline mode.
  */
 @Component
 public class SpringAiClaimAssessmentAdvisor {
@@ -23,20 +23,17 @@ public class SpringAiClaimAssessmentAdvisor {
     private final ObjectProvider<ChatClient.Builder> chatClientBuilderProvider;
     private final ClaimAssessmentTools claimAssessmentTools;
     private final boolean mockEnabled;
-    private final String openAiApiKey;
     private final String configuredModelName;
 
     public SpringAiClaimAssessmentAdvisor(
             ObjectProvider<ChatClient.Builder> chatClientBuilderProvider,
             ClaimAssessmentTools claimAssessmentTools,
             @Value("${app.ai.mock-enabled:false}") boolean mockEnabled,
-            @Value("${spring.ai.openai.api-key:}") String openAiApiKey,
-            @Value("${app.ai.model-name:gpt-4o-mini}") String configuredModelName
+            @Value("${app.ai.model-name:global.anthropic.claude-haiku-4-5-20251001-v1:0}") String configuredModelName
     ) {
         this.chatClientBuilderProvider = chatClientBuilderProvider;
         this.claimAssessmentTools = claimAssessmentTools;
         this.mockEnabled = mockEnabled;
-        this.openAiApiKey = openAiApiKey;
         this.configuredModelName = configuredModelName;
     }
 
@@ -65,17 +62,7 @@ public class SpringAiClaimAssessmentAdvisor {
     }
 
     private boolean canUseLiveModel() {
-        if (mockEnabled) {
-            return false;
-        }
-        if (chatClientBuilderProvider.getIfAvailable() == null) {
-            return false;
-        }
-        if (openAiApiKey == null || openAiApiKey.isBlank()) {
-            return false;
-        }
-        return !openAiApiKey.equals("sk-placeholder-set-via-env")
-                && !openAiApiKey.equals("your-api-key-here");
+        return !mockEnabled && chatClientBuilderProvider.getIfAvailable() != null;
     }
 
     private Optional<String> invokeLiveToolCallingModel(
@@ -152,7 +139,7 @@ public class SpringAiClaimAssessmentAdvisor {
             }
             return Optional.of(formatted.toString());
         } catch (Exception ex) {
-            log.warn("Spring AI claim assessment tool-calling failed for {}: {}",
+            log.warn("Spring AI Bedrock claim assessment tool-calling failed for {}: {}",
                     claim.getClaimNumber(), ex.getMessage());
             return Optional.empty();
         }

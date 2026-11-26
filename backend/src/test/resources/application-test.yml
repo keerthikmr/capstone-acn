@@ -11,8 +11,8 @@ spring:
     enabled: true
     locations: classpath:db/migration
   ai:
-    openai:
-      api-key: test-mock-key
+    model:
+      chat: none
 
 app:
   ai:

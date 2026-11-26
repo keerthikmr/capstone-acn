@@ -24,6 +24,7 @@ import java.util.regex.Pattern;
 /**
  * Spring AI integration component that generates personalized recommendations strictly bounded
  * to eligible active products retrieved from PostgreSQL, with deterministic fallback support.
+ * Uses AWS Bedrock Converse in production and deterministic fallback in mock-ai / offline mode.
  */
 @Component
 public class SpringAiRecommendationAdvisor {
@@ -34,20 +35,17 @@ public class SpringAiRecommendationAdvisor {
     private final ObjectProvider<ChatClient.Builder> chatClientBuilderProvider;
     private final ObjectMapper objectMapper;
     private final boolean mockEnabled;
-    private final String openAiApiKey;
     private final String configuredModelName;
 
     public SpringAiRecommendationAdvisor(
             ObjectProvider<ChatClient.Builder> chatClientBuilderProvider,
             ObjectMapper objectMapper,
             @Value("${app.ai.mock-enabled:false}") boolean mockEnabled,
-            @Value("${spring.ai.openai.api-key:}") String openAiApiKey,
-            @Value("${app.ai.model-name:gpt-4o-mini}") String configuredModelName
+            @Value("${app.ai.model-name:global.anthropic.claude-haiku-4-5-20251001-v1:0}") String configuredModelName
     ) {
         this.chatClientBuilderProvider = chatClientBuilderProvider;
         this.objectMapper = objectMapper;
         this.mockEnabled = mockEnabled;
-        this.openAiApiKey = openAiApiKey;
         this.configuredModelName = configuredModelName;
     }
 
@@ -87,17 +85,7 @@ public class SpringAiRecommendationAdvisor {
     }
 
     private boolean canUseLiveModel() {
-        if (mockEnabled) {
-            return false;
-        }
-        if (chatClientBuilderProvider.getIfAvailable() == null) {
-            return false;
-        }
-        if (openAiApiKey == null || openAiApiKey.isBlank()) {
-            return false;
-        }
-        return !openAiApiKey.equals("sk-placeholder-set-via-env")
-                && !openAiApiKey.equals("your-api-key-here");
+        return !mockEnabled && chatClientBuilderProvider.getIfAvailable() != null;
     }
 
     private Optional<List<RecommendedChoice>> invokeSpringAiModel(
@@ -186,7 +174,7 @@ public class SpringAiRecommendationAdvisor {
 
             return validated.isEmpty() ? Optional.empty() : Optional.of(validated);
         } catch (Exception ex) {
-            log.warn("Spring AI model invocation failed, using deterministic fallback: {}", ex.getMessage());
+            log.warn("Spring AI Bedrock model invocation failed, using deterministic fallback: {}", ex.getMessage());
             return Optional.empty();
         }
     }

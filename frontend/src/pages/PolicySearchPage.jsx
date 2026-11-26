@@ -173,7 +173,7 @@ export default function PolicySearchPage() {
           <EmptyState
             icon={Search}
             title="Enter search criteria to begin"
-            description="Search by Policy Identifier (e.g., HDP-2026-0001) or Customer Name to inspect payment statuses, penalties, and open payment or claim actions."
+            description="Search by Policy Identifier (e.g., HDP-2026-0001) or Customer Name to inspect payment statuses, penalties, and open payment actions."
           />
         </section>
       )}
@@ -250,14 +250,7 @@ export default function PolicySearchPage() {
                           </td>
                           <td>{row.customerName}</td>
                           <td>{row.dateOfBirth}</td>
-                          <td>
-                            <div>{row.policyName}</div>
-                            {row.customized && (
-                              <small style={{ color: 'var(--brand-primary-dark)', display: 'block' }}>
-                                Custom: {row.customizationSummary}
-                              </small>
-                            )}
-                          </td>
+                          <td>{row.policyName}</td>
                           <td><StatusBadge value={row.policyType} /></td>
                           <td>{row.startDate} → {row.maturityDate}</td>
                           <td className="tabular-nums">{formatCurrency(row.totalPremiumPayable)}</td>

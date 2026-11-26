@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { motion } from 'framer-motion';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -9,12 +8,10 @@ import {
   CheckCircle2,
   Printer,
   ShieldCheck,
-  Sliders,
-  UserPlus,
 } from 'lucide-react';
 import apiClient, { extractErrorMessage } from '../api/client';
+import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import AddCustomerForm from '../components/AddCustomerForm';
 import AnimatedPage from '../components/ui/AnimatedPage';
 import EmptyState from '../components/ui/EmptyState';
 import Modal from '../components/ui/Modal';
@@ -22,6 +19,7 @@ import { SkeletonCardGrid, SkeletonTable } from '../components/ui/Skeleton';
 import AgeEligibilityGauge from '../components/widgets/AgeEligibilityGauge';
 import PolicyCalculatorReceipt from '../components/widgets/PolicyCalculatorReceipt';
 import {
+  buildInstallmentPreview,
   calculateAgeOnDate,
   calculateMaturityDate,
   calculateTotalPremium,
@@ -30,43 +28,23 @@ import {
   formatTerm,
   getTodayLocalIso,
 } from '../utils/formatters';
-import {
-  FREQUENCY_OPTIONS,
-  HEALTH_DEDUCTIBLE_OPTIONS,
-  PLAN_OPTIONS,
-  RIDER_CATALOG,
-  SUM_INSURED_OPTIONS,
-  TERM_OPTIONS,
-  buildInstallmentPreview,
-  calculateCustomQuote,
-  createDefaultCustomization,
-  isCustomizationChangedFromPreset,
-} from '../utils/policyCustomization';
 
 export default function PolicyRegistrationPage() {
+  const { user } = useAuth();
   const navigate = useNavigate();
   const toast = useToast();
   const [searchParams] = useSearchParams();
 
   const initialProductId = searchParams.get('productId') || '';
-  const initialCustomerId = searchParams.get('customerId') || '';
   const recommendationItemId = searchParams.get('recommendationItemId');
-
-  const [customers, setCustomers] = useState([]);
-  const [selectedCustomerId, setSelectedCustomerId] = useState(initialCustomerId);
-  const [showAddCustomerModal, setShowAddCustomerModal] = useState(false);
 
   const [availableProducts, setAvailableProducts] = useState([]);
   const [selectedProductId, setSelectedProductId] = useState(initialProductId);
   const [selectedProduct, setSelectedProduct] = useState(null);
   const [startDate, setStartDate] = useState(() => getTodayLocalIso());
 
-  const [isCustomized, setIsCustomized] = useState(false);
-  const [customization, setCustomization] = useState(() => createDefaultCustomization(null));
-
   const [showScheduleModal, setShowScheduleModal] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [loadingProducts, setLoadingProducts] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [confirmation, setConfirmation] = useState(null);
@@ -79,34 +57,6 @@ export default function PolicyRegistrationPage() {
     }
     setSelectedProductId(String(product.productId));
     setSelectedProduct(product);
-    setCustomization(createDefaultCustomization(product));
-  };
-
-  const loadProductsForCustomer = async (customerId, preferredProductId) => {
-    setLoadingProducts(true);
-    try {
-      const res = await apiClient.get('/products/available', {
-        params: customerId ? { customerId } : undefined,
-      });
-      setAvailableProducts(res.data);
-
-      const targetProdId = preferredProductId || '';
-      if (targetProdId) {
-        const found = res.data.find((p) => String(p.productId) === String(targetProdId));
-        if (found) {
-          applySelectedProduct(found);
-        } else {
-          const singleRes = await apiClient.get(`/products/${targetProdId}`);
-          applySelectedProduct(singleRes.data);
-        }
-      } else if (res.data.length > 0) {
-        applySelectedProduct(res.data[0]);
-      } else {
-        applySelectedProduct(null);
-      }
-    } finally {
-      setLoadingProducts(false);
-    }
   };
 
   useEffect(() => {
@@ -115,18 +65,23 @@ export default function PolicyRegistrationPage() {
       setLoading(true);
       setError('');
       try {
-        const customersRes = await apiClient.get('/customers');
+        const res = await apiClient.get('/products/available');
         if (!active) return;
-        setCustomers(customersRes.data);
+        setAvailableProducts(res.data);
 
-        const matchedCustomer =
-          customersRes.data.find((c) => String(c.customerId) === String(initialCustomerId)) ||
-          customersRes.data.find((c) => c.self) ||
-          customersRes.data[0];
-
-        const resolvedCustomerId = matchedCustomer ? String(matchedCustomer.customerId) : '';
-        setSelectedCustomerId(resolvedCustomerId);
-        await loadProductsForCustomer(resolvedCustomerId, initialProductId);
+        if (initialProductId) {
+          const found = res.data.find((p) => String(p.productId) === String(initialProductId));
+          if (found) {
+            applySelectedProduct(found);
+          } else {
+            const singleRes = await apiClient.get(`/products/${initialProductId}`);
+            if (active) applySelectedProduct(singleRes.data);
+          }
+        } else if (res.data.length > 0) {
+          applySelectedProduct(res.data[0]);
+        } else {
+          applySelectedProduct(null);
+        }
       } catch (err) {
         if (active) {
           const msg = extractErrorMessage(err, 'Unable to load policy registration details.');
@@ -139,45 +94,7 @@ export default function PolicyRegistrationPage() {
     }
     init();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialCustomerId, initialProductId]);
-
-  const selectedCustomer = useMemo(
-    () => customers.find((c) => String(c.customerId) === String(selectedCustomerId)) || null,
-    [customers, selectedCustomerId]
-  );
-
-  const handleCustomerChange = async (value) => {
-    setError('');
-    setConfirmation(null);
-    if (value === '__NEW__') {
-      setShowAddCustomerModal(true);
-      return;
-    }
-    setSelectedCustomerId(value);
-    try {
-      await loadProductsForCustomer(value, selectedProductId || initialProductId);
-    } catch (err) {
-      const msg = extractErrorMessage(err, 'Unable to load available products for selected customer.');
-      setError(msg);
-      toast.error(msg);
-    }
-  };
-
-  const handleCustomerCreated = async (created) => {
-    setCustomers((prev) => [...prev, created]);
-    const newId = String(created.customerId);
-    setSelectedCustomerId(newId);
-    setShowAddCustomerModal(false);
-    setError('');
-    setConfirmation(null);
-    try {
-      await loadProductsForCustomer(newId, selectedProductId || initialProductId);
-    } catch (err) {
-      const msg = extractErrorMessage(err, 'Unable to load available products for new customer.');
-      setError(msg);
-      toast.error(msg);
-    }
-  };
+  }, [initialProductId]);
 
   const handleProductChange = (newId) => {
     const match = availableProducts.find((p) => String(p.productId) === String(newId));
@@ -186,58 +103,17 @@ export default function PolicyRegistrationPage() {
     setConfirmation(null);
   };
 
-  const handleModeChange = (customMode) => {
-    setIsCustomized(customMode);
-    if (selectedProduct) {
-      setCustomization(createDefaultCustomization(selectedProduct));
-    }
-    setError('');
-    setConfirmation(null);
-  };
-
-  const toggleRider = (code) => {
-    setCustomization((prev) => {
-      const exists = prev.riders.includes(code);
-      return {
-        ...prev,
-        riders: exists ? prev.riders.filter((c) => c !== code) : [...prev.riders, code],
-      };
-    });
-  };
-
-  const customQuote = useMemo(() => {
-    if (!isCustomized || !selectedProduct) return null;
-    return calculateCustomQuote(selectedProduct, selectedCustomer?.dateOfBirth, customization);
-  }, [isCustomized, selectedProduct, selectedCustomer, customization]);
-
-  const effectiveTermMonths =
-    isCustomized && customQuote ? customQuote.termMonths : selectedProduct?.termMonths || 0;
-
-  const effectiveFrequency =
-    isCustomized && customQuote
-      ? customQuote.frequency
-      : selectedProduct?.premiumFrequency || 'YEARLY';
-
-  const effectivePremiumAmount =
-    isCustomized && customQuote
-      ? customQuote.installmentPremium
-      : Number(selectedProduct?.premiumAmount || 0);
-
-  const effectiveSumInsured =
-    isCustomized && customQuote
-      ? customQuote.sumInsured
-      : Number(selectedProduct?.sumInsured || 0);
-
-  const totalPremiumPayable =
-    isCustomized && customQuote
-      ? customQuote.totalPremiumPayable
-      : selectedProduct
-        ? calculateTotalPremium(
-            selectedProduct.premiumAmount,
-            selectedProduct.premiumFrequency,
-            selectedProduct.termMonths
-          )
-        : 0;
+  const effectiveTermMonths = selectedProduct?.termMonths || 0;
+  const effectiveFrequency = selectedProduct?.premiumFrequency || 'YEARLY';
+  const effectivePremiumAmount = Number(selectedProduct?.premiumAmount || 0);
+  const effectiveSumInsured = Number(selectedProduct?.sumInsured || 0);
+  const totalPremiumPayable = selectedProduct
+    ? calculateTotalPremium(
+        selectedProduct.premiumAmount,
+        selectedProduct.premiumFrequency,
+        selectedProduct.termMonths
+      )
+    : 0;
 
   const maturityDate = useMemo(() => {
     if (!selectedProduct || !startDate || !effectiveTermMonths) return '';
@@ -255,47 +131,19 @@ export default function PolicyRegistrationPage() {
     );
   }, [selectedProduct, startDate, effectiveTermMonths, effectiveFrequency, effectivePremiumAmount]);
 
-  const sumInsuredChoices = useMemo(() => {
-    if (!selectedProduct) return [];
-    const baseList = SUM_INSURED_OPTIONS[selectedProduct.policyType] || [];
-    const presetVal = Number(selectedProduct.sumInsured);
-    if (baseList.some((opt) => opt.value === presetVal)) {
-      return baseList;
-    }
-    return [{ value: presetVal, label: `${formatCurrency(presetVal)} (Preset)` }, ...baseList].sort(
-      (a, b) => a.value - b.value
-    );
-  }, [selectedProduct]);
-
-  const termChoices = useMemo(() => {
-    if (!selectedProduct) return [];
-    const baseList = TERM_OPTIONS[selectedProduct.policyType] || [];
-    const presetTerm = Number(selectedProduct.termMonths);
-    if (baseList.some((opt) => opt.value === presetTerm)) {
-      return baseList;
-    }
-    return [{ value: presetTerm, label: `${formatTerm(presetTerm)} (Preset)` }, ...baseList].sort(
-      (a, b) => a.value - b.value
-    );
-  }, [selectedProduct]);
-
-  const customizationChanged = isCustomized
-    ? isCustomizationChangedFromPreset(selectedProduct, customization)
-    : false;
-
   const entryAgeOnStartDate = useMemo(() => {
-    if (!selectedCustomer?.dateOfBirth || !startDate) return null;
-    return calculateAgeOnDate(selectedCustomer.dateOfBirth, startDate);
-  }, [selectedCustomer, startDate]);
+    if (!user?.dateOfBirth || !startDate) return null;
+    return calculateAgeOnDate(user.dateOfBirth, startDate);
+  }, [user?.dateOfBirth, startDate]);
 
   const ageValidation = useMemo(() => {
-    if (!selectedCustomer || !selectedProduct || !startDate) {
+    if (!user?.dateOfBirth || !selectedProduct || !startDate) {
       return { valid: true, message: '', eligibleAlternatives: [] };
     }
-    if (startDate < selectedCustomer.dateOfBirth) {
+    if (startDate < user.dateOfBirth) {
       return {
         valid: false,
-        message: `Policy Start Date (${startDate}) cannot be earlier than ${selectedCustomer.fullName}'s Date of Birth (${selectedCustomer.dateOfBirth}).`,
+        message: `Policy Start Date (${startDate}) cannot be earlier than your Date of Birth (${user.dateOfBirth}).`,
         eligibleAlternatives: [],
       };
     }
@@ -316,12 +164,12 @@ export default function PolicyRegistrationPage() {
           : `above the maximum entry age of ${maxEntryAge} years`;
       return {
         valid: false,
-        message: `${selectedCustomer.fullName} will be ${entryAgeOnStartDate} years old on ${startDate}, which is ${reason} for ${policyName} (eligible entry age: ${minEntryAge}–${maxEntryAge} years).`,
+        message: `${user.fullName} will be ${entryAgeOnStartDate} years old on ${startDate}, which is ${reason} for ${policyName} (eligible entry age: ${minEntryAge}–${maxEntryAge} years).`,
         eligibleAlternatives: alternatives,
       };
     }
     return { valid: true, message: '', eligibleAlternatives: [] };
-  }, [selectedCustomer, selectedProduct, startDate, entryAgeOnStartDate, availableProducts]);
+  }, [user, selectedProduct, startDate, entryAgeOnStartDate, availableProducts]);
 
   const isAlreadyOwned = Boolean(
     selectedProduct &&
@@ -332,12 +180,6 @@ export default function PolicyRegistrationPage() {
     e.preventDefault();
     setError('');
 
-    if (!selectedCustomer) {
-      const msg = 'Please select a customer to register the policy for.';
-      setError(msg);
-      toast.error(msg);
-      return;
-    }
     if (!selectedProduct) {
       const msg = 'Please select an insurance product to register.';
       setError(msg);
@@ -355,13 +197,6 @@ export default function PolicyRegistrationPage() {
       toast.error(ageValidation.message, 'Age Eligibility Restriction');
       return;
     }
-    if (isCustomized && !customizationChanged) {
-      const msg =
-        'Please customize at least one option (coverage, term, frequency, variant, or rider) or choose Standard Preset mode.';
-      setError(msg);
-      toast.warning(msg, 'No Custom Changes');
-      return;
-    }
 
     setSubmitting(true);
     try {
@@ -369,25 +204,11 @@ export default function PolicyRegistrationPage() {
         productId: Number(selectedProduct.productId),
         startDate,
         recommendationItemId: recommendationItemId ? Number(recommendationItemId) : null,
-        customerId: Number(selectedCustomer.customerId),
-        customized: isCustomized,
-        customization: isCustomized
-          ? {
-              termMonths: Number(customization.termMonths),
-              premiumFrequency: customization.premiumFrequency,
-              sumInsured: Number(customization.sumInsured),
-              planOption: customization.planOption,
-              deductibleOption:
-                selectedProduct.policyType === 'HEALTH' ? customization.deductibleOption : 'NONE',
-              riders: customization.riders,
-              customPolicyName: customization.customPolicyName.trim() || null,
-            }
-          : null,
       };
       const res = await apiClient.post('/policies', payload);
       setConfirmation(res.data);
-      setAvailableProducts((prev) => prev.filter((p) => p.productId !== selectedProduct.productId));
-      setIsCustomized(false);
+      const remaining = availableProducts.filter((p) => p.productId !== selectedProduct.productId);
+      setAvailableProducts(remaining);
       toast.success(`Policy ${res.data.policyNumber} registered!`, 'Registration Confirmed');
     } catch (err) {
       const msg = extractErrorMessage(err, 'Policy registration failed.');
@@ -404,8 +225,8 @@ export default function PolicyRegistrationPage() {
         <div>
           <h1>Insurance Policy Registration</h1>
           <p>
-            Select a catalog preset as-is or configure Indian coverage tiers, tenure, billing frequency, and add-on
-            riders with live quote and schedule calculations.
+            Review your pre-populated profile and selected catalog plan terms, verify entry-age eligibility, and
+            register your policy with an automated installment schedule.
           </p>
         </div>
         <Link to="/dashboard" className="btn btn-secondary">
@@ -429,67 +250,59 @@ export default function PolicyRegistrationPage() {
       ) : (
         <form onSubmit={handleSubmit} noValidate>
           <div className="configurator-grid">
-            {/* Left Column: Guided Configurator */}
             <div>
               <section className="card">
                 <div className="card-header">
-                  <h2>1. Policyholder &amp; Base Preset</h2>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => setShowAddCustomerModal(true)}
-                  >
-                    <UserPlus size={15} />
-                    <span>Add New Customer</span>
-                  </button>
+                  <h2>1. Customer &amp; Plan Details</h2>
                 </div>
 
-                {!selectedProduct && availableProducts.length === 0 && !loadingProducts ? (
+                {!selectedProduct && availableProducts.length === 0 ? (
                   <EmptyState
                     compact
                     icon={ShieldCheck}
-                    title="No unregistered plans remaining"
-                    description={`All active insurance products are already registered for ${selectedCustomer?.fullName || 'this customer'}. Select another family member or add a new customer.`}
+                    title="All catalog products are registered"
+                    description="You have already registered for every active insurance product currently in the catalog."
                     action={
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-sm"
-                        onClick={() => setShowAddCustomerModal(true)}
-                      >
-                        <UserPlus size={14} />
-                        <span>Add Policy Holder</span>
-                      </button>
+                      <Link to="/dashboard" className="btn btn-primary btn-sm">
+                        <span>View Dashboard</span>
+                      </Link>
                     }
                   />
                 ) : (
                   <>
+                    <div className="sub-panel" style={{ marginBottom: '1rem' }}>
+                      <div className="policy-card-meta-grid" style={{ background: 'var(--surface-card)' }}>
+                        <div>
+                          <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>
+                            Customer Name
+                          </span>
+                          <strong>{user?.fullName || '—'}</strong>
+                        </div>
+                        <div>
+                          <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>
+                            Date of Birth
+                          </span>
+                          <strong>{user?.dateOfBirth || 'Not set (Customer profile required)'}</strong>
+                        </div>
+                        <div>
+                          <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>
+                            Contact Information
+                          </span>
+                          <strong>
+                            {[user?.phone, user?.email].filter(Boolean).join(' · ') || '—'}
+                          </strong>
+                        </div>
+                      </div>
+                    </div>
+
                     <div className="form-grid">
                       <div className="form-field">
-                        <label htmlFor="customer-select">Select Policyholder</label>
-                        <select
-                          id="customer-select"
-                          name="customerId"
-                          className={!ageValidation.valid ? 'field-invalid' : ''}
-                          value={selectedCustomerId}
-                          onChange={(e) => handleCustomerChange(e.target.value)}
-                        >
-                          {customers.map((c) => (
-                            <option key={c.customerId} value={c.customerId}>
-                              {c.fullName} {c.self ? '(Self)' : ''} — DOB {c.dateOfBirth}
-                            </option>
-                          ))}
-                          <option value="__NEW__">+ Add New Customer</option>
-                        </select>
-                      </div>
-
-                      <div className="form-field">
-                        <label htmlFor="product-select">Selected Product / Preset</label>
+                        <label htmlFor="product-select">Selected Insurance Product</label>
                         <select
                           id="product-select"
                           name="productId"
                           className={!ageValidation.valid ? 'field-invalid' : ''}
                           value={selectedProductId}
-                          disabled={loadingProducts}
                           onChange={(e) => handleProductChange(e.target.value)}
                         >
                           {availableProducts.map((p) => (
@@ -526,20 +339,19 @@ export default function PolicyRegistrationPage() {
                       </div>
                     </div>
 
-                    {isAlreadyOwned && !isCustomized && (
+                    {isAlreadyOwned && (
                       <div className="alert alert-warning" style={{ marginTop: '0.9rem', marginBottom: 0 }}>
                         <AlertTriangle size={17} />
                         <div className="alert-content" style={{ fontSize: '0.84rem' }}>
-                          <strong>Already Owned Preset:</strong> {selectedCustomer?.fullName} already holds{' '}
-                          <strong>{selectedProduct?.policyName}</strong>. Switch to <strong>Customize Plan</strong> to
-                          register a distinct custom variant or pick another plan.
+                          <strong>Already Registered:</strong> You already own a policy for{' '}
+                          <strong>{selectedProduct?.policyName}</strong>. Please choose another available plan.
                         </div>
                       </div>
                     )}
 
                     {selectedProduct && (
                       <AgeEligibilityGauge
-                        customerName={selectedCustomer?.fullName}
+                        customerName={user?.fullName}
                         startDate={startDate}
                         age={entryAgeOnStartDate}
                         minEntryAge={selectedProduct.minEntryAge}
@@ -557,289 +369,73 @@ export default function PolicyRegistrationPage() {
               {selectedProduct && (
                 <section className="card">
                   <div className="card-header">
-                    <div>
-                      <h2>
-                        <Sliders size={18} color="var(--brand-primary)" />
-                        <span>2. Configuration Mode</span>
-                      </h2>
-                      <small style={{ color: 'var(--text-muted)' }}>
-                        Register with catalog preset terms or tailor sum insured, tenure, billing mode, and riders.
-                      </small>
-                    </div>
-
-                    <div className="segmented-control" role="group" aria-label="Registration Mode">
-                      <button
-                        type="button"
-                        className={`segmented-btn ${!isCustomized ? 'active' : ''}`}
-                        onClick={() => handleModeChange(false)}
-                      >
-                        {!isCustomized && (
-                          <motion.span
-                            layoutId="reg-mode-pill"
-                            className="segmented-active-pill"
-                            transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                          />
-                        )}
-                        <span>Standard Preset (As-Is)</span>
-                      </button>
-                      <button
-                        type="button"
-                        className={`segmented-btn ${isCustomized ? 'active' : ''}`}
-                        onClick={() => handleModeChange(true)}
-                      >
-                        {isCustomized && (
-                          <motion.span
-                            layoutId="reg-mode-pill"
-                            className="segmented-active-pill"
-                            transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                          />
-                        )}
-                        <span>Customize Plan</span>
-                      </button>
+                    <h2>2. Product Coverage Terms</h2>
+                  </div>
+                  <div className="sub-panel">
+                    <div className="policy-card-meta-grid" style={{ background: 'var(--surface-card)' }}>
+                      <div>
+                        <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>
+                          Policy Type
+                        </span>
+                        <strong>{selectedProduct.policyType}</strong>
+                      </div>
+                      <div>
+                        <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>
+                          Policy Name
+                        </span>
+                        <strong>{selectedProduct.policyName}</strong>
+                      </div>
+                      <div>
+                        <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>
+                          Sum Insured
+                        </span>
+                        <strong className="tabular-nums">{formatCurrency(selectedProduct.sumInsured)}</strong>
+                      </div>
+                      <div>
+                        <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>
+                          Term &amp; Payment Frequency
+                        </span>
+                        <strong>
+                          {formatTerm(selectedProduct.termMonths)} ·{' '}
+                          {formatFrequency(selectedProduct.premiumFrequency)}
+                        </strong>
+                      </div>
+                      <div>
+                        <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>
+                          Installment Premium
+                        </span>
+                        <strong className="tabular-nums">{formatCurrency(selectedProduct.premiumAmount)}</strong>
+                      </div>
+                      <div>
+                        <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>
+                          Total Premium Payable
+                        </span>
+                        <strong className="tabular-nums">{formatCurrency(totalPremiumPayable)}</strong>
+                      </div>
                     </div>
                   </div>
-
-                  {!isCustomized ? (
-                    <div className="sub-panel">
-                      <div className="policy-card-meta-grid" style={{ background: 'var(--surface-card)' }}>
-                        <div>
-                          <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>
-                            Customer Contact
-                          </span>
-                          <strong>
-                            {selectedCustomer
-                              ? [selectedCustomer.phone, selectedCustomer.email].filter(Boolean).join(' · ')
-                              : '—'}
-                          </strong>
-                        </div>
-                        <div>
-                          <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>
-                            Preset Plan Name
-                          </span>
-                          <strong>{selectedProduct.policyName}</strong>
-                        </div>
-                        <div>
-                          <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>
-                            Preset Sum Insured
-                          </span>
-                          <strong className="tabular-nums">{formatCurrency(selectedProduct.sumInsured)}</strong>
-                        </div>
-                        <div>
-                          <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>
-                            Preset Term &amp; Frequency
-                          </span>
-                          <strong>
-                            {formatTerm(selectedProduct.termMonths)} ·{' '}
-                            {formatFrequency(selectedProduct.premiumFrequency)}
-                          </strong>
-                        </div>
-                      </div>
-                    </div>
-                  ) : (
-                    <div style={{ display: 'grid', gap: '1.25rem' }}>
-                      <div className="form-field">
-                        <label htmlFor="custom-policy-name">Unique Custom Policy Name (Optional)</label>
-                        <input
-                          id="custom-policy-name"
-                          name="customPolicyName"
-                          type="text"
-                          placeholder="Leave blank to auto-assign a unique policy name"
-                          value={customization.customPolicyName}
-                          onChange={(e) =>
-                            setCustomization((prev) => ({ ...prev, customPolicyName: e.target.value }))
-                          }
-                        />
-                      </div>
-
-                      <div>
-                        <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, marginBottom: '0.5rem' }}>
-                          Sum Insured (Coverage Tier)
-                        </label>
-                        <div className="option-grid">
-                          {sumInsuredChoices.map((opt) => (
-                            <button
-                              key={opt.value}
-                              type="button"
-                              className={`option-card ${Number(customization.sumInsured) === opt.value ? 'selected' : ''}`}
-                              onClick={() =>
-                                setCustomization((prev) => ({ ...prev, sumInsured: opt.value }))
-                              }
-                            >
-                              <span className="option-card-title tabular-nums">
-                                {formatCurrency(opt.value)}
-                              </span>
-                              <span className="option-card-sub">{opt.label}</span>
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div>
-                        <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, marginBottom: '0.5rem' }}>
-                          Policy Term
-                        </label>
-                        <div className="option-grid">
-                          {termChoices.map((opt) => (
-                            <button
-                              key={opt.value}
-                              type="button"
-                              className={`option-card ${Number(customization.termMonths) === opt.value ? 'selected' : ''}`}
-                              onClick={() =>
-                                setCustomization((prev) => ({ ...prev, termMonths: opt.value }))
-                              }
-                            >
-                              <span className="option-card-title">{formatTerm(opt.value)}</span>
-                              <span className="option-card-sub">{opt.label}</span>
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div>
-                        <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, marginBottom: '0.5rem' }}>
-                          Premium Payment Frequency
-                        </label>
-                        <div className="option-grid">
-                          {FREQUENCY_OPTIONS.map((opt) => (
-                            <button
-                              key={opt.value}
-                              type="button"
-                              className={`option-card ${customization.premiumFrequency === opt.value ? 'selected' : ''}`}
-                              onClick={() =>
-                                setCustomization((prev) => ({ ...prev, premiumFrequency: opt.value }))
-                              }
-                            >
-                              <span className="option-card-title">{formatFrequency(opt.value)}</span>
-                              <span className="option-card-sub">{opt.label}</span>
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div className="form-grid">
-                        <div className="form-field">
-                          <label htmlFor="custom-plan-option">
-                            {selectedProduct.policyType === 'HEALTH'
-                              ? 'Room Rent Category'
-                              : selectedProduct.policyType === 'SAVINGS'
-                                ? 'Savings Plan Variant'
-                                : 'Claim Payout Structure'}
-                          </label>
-                          <select
-                            id="custom-plan-option"
-                            name="planOption"
-                            value={customization.planOption}
-                            onChange={(e) =>
-                              setCustomization((prev) => ({ ...prev, planOption: e.target.value }))
-                            }
-                          >
-                            {(PLAN_OPTIONS[selectedProduct.policyType] || []).map((opt) => (
-                              <option key={opt.value} value={opt.value}>
-                                {opt.label}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-
-                        {selectedProduct.policyType === 'HEALTH' && (
-                          <div className="form-field">
-                            <label htmlFor="custom-deductible">Co-Pay / Deductible Option</label>
-                            <select
-                              id="custom-deductible"
-                              name="deductibleOption"
-                              value={customization.deductibleOption}
-                              onChange={(e) =>
-                                setCustomization((prev) => ({ ...prev, deductibleOption: e.target.value }))
-                              }
-                            >
-                              {HEALTH_DEDUCTIBLE_OPTIONS.map((opt) => (
-                                <option key={opt.value} value={opt.value}>
-                                  {opt.label}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                        )}
-                      </div>
-
-                      <div>
-                        <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, marginBottom: '0.5rem' }}>
-                          Optional Add-On Riders
-                        </label>
-                        <div className="form-grid">
-                          {(RIDER_CATALOG[selectedProduct.policyType] || []).map((rider) => {
-                            const checked = customization.riders.includes(rider.code);
-                            return (
-                              <label
-                                key={rider.code}
-                                htmlFor={`rider-${rider.code}`}
-                                className={`option-card ${checked ? 'selected' : ''}`}
-                                style={{ flexDirection: 'row', alignItems: 'flex-start', gap: '0.6rem' }}
-                              >
-                                <input
-                                  id={`rider-${rider.code}`}
-                                  name={`rider_${rider.code}`}
-                                  type="checkbox"
-                                  checked={checked}
-                                  onChange={() => toggleRider(rider.code)}
-                                  style={{ width: '17px', height: '17px', marginTop: '0.15rem', accentColor: 'var(--brand-primary)' }}
-                                />
-                                <div>
-                                  <div className="option-card-title">
-                                    {rider.label} (+{Math.round(rider.pct * 100)}%)
-                                  </div>
-                                  <div className="option-card-sub">{rider.desc}</div>
-                                </div>
-                              </label>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    </div>
-                  )}
                 </section>
               )}
             </div>
 
-            {/* Right Column: Sticky Live Quote Receipt */}
             <PolicyCalculatorReceipt
               product={selectedProduct}
-              customer={selectedCustomer}
+              customer={user}
               startDate={startDate}
               maturityDate={maturityDate}
-              isCustomized={isCustomized}
-              customQuote={customQuote}
               effectiveTermMonths={effectiveTermMonths}
               effectiveFrequency={effectiveFrequency}
               effectivePremiumAmount={effectivePremiumAmount}
               effectiveSumInsured={effectiveSumInsured}
               totalPremiumPayable={totalPremiumPayable}
-              selectedRidersCount={customization.riders.length}
               submitting={submitting}
-              disabled={submitting || loadingProducts || !selectedProduct || !ageValidation.valid}
+              disabled={submitting || !selectedProduct || !ageValidation.valid || isAlreadyOwned}
               onOpenSchedulePreview={schedulePreview.length > 0 ? () => setShowScheduleModal(true) : undefined}
             />
           </div>
         </form>
       )}
 
-      {/* Add New Customer Modal */}
-      <Modal
-        open={showAddCustomerModal}
-        onClose={() => setShowAddCustomerModal(false)}
-        size="md"
-        title="Add New Customer / Family Member"
-        subtitle="The new policyholder will be selected automatically for policy registration."
-      >
-        <AddCustomerForm
-          embedded
-          submitLabel="Save & Select Customer"
-          onCreated={handleCustomerCreated}
-          onCancel={() => setShowAddCustomerModal(false)}
-        />
-      </Modal>
-
-      {/* Installment Schedule Preview Modal */}
       <Modal
         open={showScheduleModal}
         onClose={() => setShowScheduleModal(false)}
@@ -883,7 +479,6 @@ export default function PolicyRegistrationPage() {
         </div>
       </Modal>
 
-      {/* Registration Confirmed Celebration & Print Modal */}
       <Modal
         open={Boolean(confirmation)}
         onClose={() => setConfirmation(null)}
@@ -957,12 +552,6 @@ export default function PolicyRegistrationPage() {
                 <strong className="tabular-nums">{formatCurrency(confirmation.totalPremiumPayable)}</strong>
               </div>
             </div>
-
-            {confirmation.customizationSummary && (
-              <div className="sub-panel" style={{ fontSize: '0.84rem' }}>
-                <strong>Custom Configuration:</strong> {confirmation.customizationSummary}
-              </div>
-            )}
           </div>
         )}
       </Modal>

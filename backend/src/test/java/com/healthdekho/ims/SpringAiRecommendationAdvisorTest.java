@@ -47,8 +47,7 @@ class SpringAiRecommendationAdvisorTest {
                 provider,
                 new ObjectMapper(),
                 false,
-                "live-test-key",
-                "gpt-4o-mini"
+                "global.anthropic.claude-haiku-4-5-20251001-v1:0"
         );
 
         InsuranceProduct health = new InsuranceProduct();

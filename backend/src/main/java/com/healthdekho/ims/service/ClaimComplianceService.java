@@ -8,7 +8,9 @@ import com.healthdekho.ims.entity.PolicyStatus;
 import com.healthdekho.ims.entity.PolicyValidityStatus;
 import com.healthdekho.ims.entity.PremiumComplianceStatus;
 import com.healthdekho.ims.entity.PremiumInstallment;
+import com.healthdekho.ims.entity.PremiumPayment;
 import com.healthdekho.ims.repository.PremiumInstallmentRepository;
+import com.healthdekho.ims.repository.PremiumPaymentRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -16,25 +18,34 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Authoritative deterministic compliance evaluator for FE-1 mandatory claim approval gates.
- * Evaluates policy validity, due-date premium compliance, payment defaults, sum insured bounds,
- * and supporting document availability/verification strictly using BigDecimal and java.time.
  */
 @Service
 public class ClaimComplianceService {
 
     private final PremiumInstallmentRepository installmentRepository;
+    private final PremiumPaymentRepository paymentRepository;
 
-    public ClaimComplianceService(PremiumInstallmentRepository installmentRepository) {
+    public ClaimComplianceService(
+            PremiumInstallmentRepository installmentRepository,
+            PremiumPaymentRepository paymentRepository
+    ) {
         this.installmentRepository = installmentRepository;
+        this.paymentRepository = paymentRepository;
     }
 
     @Transactional(readOnly = true)
     public ComplianceEvaluation evaluate(InsuranceClaim claim) {
-        return evaluate(claim.getPolicy(), claim.getClaimDate(), claim.getClaimAmount(),
-                claim.getDocumentStatus(), claim.isDocumentVerified());
+        return evaluate(
+                claim.getPolicy(),
+                claim.getClaimDate(),
+                claim.getClaimAmount(),
+                claim.getDocumentStatus(),
+                claim.isDocumentVerified()
+        );
     }
 
     @Transactional(readOnly = true)
@@ -82,6 +93,9 @@ public class ClaimComplianceService {
         // 3. Premium Compliance & Payment Default as of Claim Date
         List<PremiumInstallment> installments = installmentRepository
                 .findByPolicyPolicyIdOrderByInstallmentNumberAsc(policy.getPolicyId());
+        List<PremiumPayment> payments = paymentRepository
+                .findByInstallmentPolicyPolicyIdOrderByPaymentDateDescPaymentIdDesc(policy.getPolicyId());
+        Map<Long, BigDecimal> recordedPenalties = PremiumCalculationHelper.aggregateRecordedPenalties(payments);
 
         List<Integer> unpaidDueInstallments = new ArrayList<>();
         List<Integer> overdueInstallments = new ArrayList<>();
@@ -91,7 +105,8 @@ public class ClaimComplianceService {
             failureReasons.add("No premium installment schedule exists for policy " + policy.getPolicyNumber() + ".");
         } else if (claimDate != null) {
             for (PremiumInstallment installment : installments) {
-                BigDecimal outstanding = PremiumCalculationHelper.calculateInstallmentOutstanding(installment);
+                BigDecimal recordedPenalty = PremiumCalculationHelper.getRecordedPenalty(installment, recordedPenalties);
+                BigDecimal outstanding = PremiumCalculationHelper.calculateInstallmentOutstanding(installment, recordedPenalty);
                 boolean hasOutstanding = installment.getPaymentStatus() != PaymentStatus.PAID
                         || outstanding.compareTo(BigDecimal.ZERO) > 0;
                 boolean dueOnOrBeforeClaim = !installment.getDueDate().isAfter(claimDate);
@@ -126,11 +141,11 @@ public class ClaimComplianceService {
         }
 
         // 4. Document Availability & Verification
-        boolean docsAvailable = documentStatus == DocumentStatus.AVAILABLE;
-        boolean docsVerified = docsAvailable && documentVerifiedFlag;
+        boolean docsAvailable = documentStatus == DocumentStatus.AVAILABLE || documentStatus == DocumentStatus.VERIFIED;
+        boolean docsVerified = documentStatus == DocumentStatus.VERIFIED || (docsAvailable && documentVerifiedFlag);
         if (!docsAvailable) {
             failureReasons.add("Mandatory supporting documents are marked as unavailable.");
-        } else if (!documentVerifiedFlag) {
+        } else if (!docsVerified) {
             failureReasons.add("Supporting documents are available but awaiting operations verification.");
         } else {
             passedChecks.add("Mandatory supporting documents are available and verified.");

@@ -12,13 +12,14 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
 
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 
 /**
- * Submitted insurance claim header linked to a customer policy and claimant.
+ * Submitted insurance claim header mapped 1:1 to PDF Section 5.4.
  */
 @Entity
 @Table(name = "insurance_claim")
@@ -52,9 +53,6 @@ public class InsuranceClaim {
     @Enumerated(EnumType.STRING)
     @Column(name = "document_status", nullable = false, length = 30)
     private DocumentStatus documentStatus;
-
-    @Column(name = "document_verified", nullable = false)
-    private boolean documentVerified;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "claim_status", nullable = false, length = 30)
@@ -134,12 +132,9 @@ public class InsuranceClaim {
         this.documentStatus = documentStatus;
     }
 
+    @Transient
     public boolean isDocumentVerified() {
-        return documentVerified;
-    }
-
-    public void setDocumentVerified(boolean documentVerified) {
-        this.documentVerified = documentVerified;
+        return documentStatus == DocumentStatus.VERIFIED;
     }
 
     public ClaimStatus getClaimStatus() {

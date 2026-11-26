@@ -8,14 +8,11 @@ export default function PolicyCalculatorReceipt({
   customer,
   startDate,
   maturityDate,
-  isCustomized,
-  customQuote,
   effectiveTermMonths,
   effectiveFrequency,
   effectivePremiumAmount,
   effectiveSumInsured,
   totalPremiumPayable,
-  selectedRidersCount = 0,
   submitting,
   disabled,
   onOpenSchedulePreview,
@@ -30,16 +27,13 @@ export default function PolicyCalculatorReceipt({
           </h2>
         </div>
         <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', margin: 0 }}>
-          Select a policyholder and insurance product to view live premium and schedule calculations.
+          Select an insurance product to view live premium and schedule calculations.
         </p>
       </div>
     );
   }
 
   const installmentCount = Math.ceil(effectiveTermMonths / monthsPerInstallment(effectiveFrequency));
-  const showIrdaiCap = isCustomized && (product.policyType === 'TERM' || product.policyType === 'SAVINGS');
-  const riderPct = customQuote?.riderPercent || 0;
-  const riderProgressWidth = Math.min(100, Math.round((riderPct / 30) * 100));
 
   return (
     <aside className="card sticky-summary" aria-label="Live Policy Quote Summary" aria-live="polite">
@@ -49,9 +43,7 @@ export default function PolicyCalculatorReceipt({
             <Receipt size={18} color="var(--brand-primary)" />
             <span>Live Quote &amp; Breakdown</span>
           </h2>
-          <small style={{ color: 'var(--text-muted)' }}>
-            {isCustomized ? 'Custom configuration pricing' : 'Standard catalog preset'}
-          </small>
+          <small style={{ color: 'var(--text-muted)' }}>Catalog plan pricing</small>
         </div>
         <StatusBadge value={product.policyType} />
       </div>
@@ -100,34 +92,7 @@ export default function PolicyCalculatorReceipt({
           <span style={{ color: 'var(--text-secondary)' }}>Scheduled Installments</span>
           <strong className="tabular-nums">{installmentCount} payments</strong>
         </div>
-        {isCustomized && (
-          <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-            <span style={{ color: 'var(--text-secondary)' }}>Selected Riders ({selectedRidersCount})</span>
-            <strong>+{riderPct}%</strong>
-          </div>
-        )}
       </div>
-
-      {showIrdaiCap && (
-        <div style={{ marginBottom: '1rem' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.76rem', marginBottom: '0.3rem' }}>
-            <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>IRDAI Rider Cap Utilization</span>
-            <span style={{ fontWeight: 700, color: riderPct >= 30 ? 'var(--warning)' : 'var(--brand-primary)' }}>
-              {riderPct}% / 30% max
-            </span>
-          </div>
-          <div className="progress-track" style={{ height: '7px' }}>
-            <motion.div
-              initial={false}
-              animate={{ width: `${riderProgressWidth}%` }}
-              transition={{ type: 'spring', stiffness: 260, damping: 26 }}
-              style={{
-                background: riderPct >= 30 ? 'var(--warning)' : 'var(--brand-primary)',
-              }}
-            />
-          </div>
-        </div>
-      )}
 
       <div className="quote-highlight-box">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
@@ -179,13 +144,7 @@ export default function PolicyCalculatorReceipt({
         disabled={disabled}
       >
         <ShieldCheck size={18} />
-        <span>
-          {submitting
-            ? 'Registering Policy...'
-            : isCustomized
-              ? 'Confirm Custom Policy Registration'
-              : 'Confirm Policy Registration'}
-        </span>
+        <span>{submitting ? 'Registering Policy...' : 'Confirm Policy Registration'}</span>
       </button>
 
       <div

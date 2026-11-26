@@ -15,7 +15,14 @@ import apiClient from '../api/client';
 vi.mock('../context/AuthContext', () => ({
   useAuth: () => ({
     isAuthenticated: false,
-    user: { customerId: 1, fullName: 'Aarav Sharma', role: 'CUSTOMER' },
+    user: {
+      customerId: 1,
+      fullName: 'Aarav Sharma',
+      dateOfBirth: '1994-05-12',
+      phone: '9876501001',
+      email: 'aarav.sharma@example.com',
+      role: 'CUSTOMER',
+    },
     login: vi.fn(),
     logout: vi.fn(),
   }),
@@ -73,7 +80,7 @@ describe('HealthDekho UI Overhaul Component & Flow Tests', () => {
     expect(onSwitch).toHaveBeenCalledWith('9');
   });
 
-  it('renders PolicyCalculatorReceipt with live totals and IRDAI rider cap', () => {
+  it('renders PolicyCalculatorReceipt with live totals and schedule preview trigger', () => {
     const onPreview = vi.fn();
     render(
       <PolicyCalculatorReceipt
@@ -85,22 +92,18 @@ describe('HealthDekho UI Overhaul Component & Flow Tests', () => {
         customer={{ fullName: 'Aarav Sharma' }}
         startDate="2026-11-26"
         maturityDate="2046-11-25"
-        isCustomized={true}
-        customQuote={{ riderPercent: 14 }}
         effectiveTermMonths={240}
         effectiveFrequency="YEARLY"
         effectivePremiumAmount={14500}
         effectiveSumInsured={10000000}
         totalPremiumPayable={290000}
-        selectedRidersCount={1}
         submitting={false}
         disabled={false}
         onOpenSchedulePreview={onPreview}
       />
     );
 
-    expect(screen.getByText('IRDAI Rider Cap Utilization')).toBeInTheDocument();
-    expect(screen.getByText('14% / 30% max')).toBeInTheDocument();
+    expect(screen.getByText('20 payments')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Preview Installment Schedule/i }));
     expect(onPreview).toHaveBeenCalledTimes(1);
   });
@@ -183,22 +186,8 @@ describe('HealthDekho UI Overhaul Component & Flow Tests', () => {
     expect(localStorage.getItem('hd_theme')).toBe('light');
   });
 
-  it('loads PolicyRegistrationPage and recalculates live custom quote', async () => {
+  it('loads PolicyRegistrationPage with available products and age eligibility', async () => {
     apiClient.get.mockImplementation((url) => {
-      if (url === '/customers') {
-        return Promise.resolve({
-          data: [
-            {
-              customerId: 1,
-              fullName: 'Aarav Sharma',
-              dateOfBirth: '1994-05-12',
-              phone: '9876543210',
-              email: 'aarav.sharma@example.com',
-              self: true,
-            },
-          ],
-        });
-      }
       if (url === '/products/available') {
         return Promise.resolve({
           data: [
@@ -232,9 +221,6 @@ describe('HealthDekho UI Overhaul Component & Flow Tests', () => {
       expect(screen.getByText('Entry Age Eligible')).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Customize Plan' }));
-    expect(screen.getByText('IRDAI Rider Cap Utilization')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /₹1,00,00,000/i }));
-    expect(screen.getByText(/Confirm Custom Policy Registration/i)).toBeInTheDocument();
+    expect(screen.getByText('Confirm Policy Registration')).toBeInTheDocument();
   });
 });

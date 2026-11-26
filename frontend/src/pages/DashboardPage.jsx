@@ -18,7 +18,6 @@ import {
   Shield,
   ShieldCheck,
   Sparkles,
-  Users,
   Wallet,
 } from 'lucide-react';
 import apiClient, { extractErrorMessage } from '../api/client';
@@ -52,8 +51,6 @@ export default function DashboardPage() {
   const toast = useToast();
   const navigate = useNavigate();
 
-  const [customers, setCustomers] = useState([]);
-  const [selectedCustomerId, setSelectedCustomerId] = useState('');
   const [policies, setPolicies] = useState([]);
   const [timeline, setTimeline] = useState(null);
   const [timelineFilter, setTimelineFilter] = useState('ALL');
@@ -69,7 +66,6 @@ export default function DashboardPage() {
   const [inspectedPolicy, setInspectedPolicy] = useState(null);
 
   const [loading, setLoading] = useState(true);
-  const [loadingProducts, setLoadingProducts] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -78,27 +74,16 @@ export default function DashboardPage() {
       setLoading(true);
       setError('');
       try {
-        const [policiesRes, customersRes, timelineRes] = await Promise.all([
+        const [policiesRes, timelineRes, productsRes] = await Promise.all([
           apiClient.get('/dashboard/policies'),
-          apiClient.get('/customers'),
           apiClient.get('/dashboard/timeline'),
+          apiClient.get('/products/available'),
         ]);
         if (!active) return;
 
         setPolicies(policiesRes.data);
-        setCustomers(customersRes.data);
         setTimeline(timelineRes.data);
-
-        const defaultCust = customersRes.data.find((c) => c.self) || customersRes.data[0];
-        const defaultId = defaultCust ? String(defaultCust.customerId) : '';
-        setSelectedCustomerId(defaultId);
-
-        const productsRes = await apiClient.get('/products/available', {
-          params: defaultId ? { customerId: defaultId } : undefined,
-        });
-        if (active) {
-          setAvailableProducts(productsRes.data);
-        }
+        setAvailableProducts(productsRes.data);
       } catch (err) {
         if (active) {
           const msg = extractErrorMessage(err, 'Unable to load dashboard data.');
@@ -117,32 +102,9 @@ export default function DashboardPage() {
     };
   }, [toast]);
 
-  const handleSelectedCustomerChange = async (nextId) => {
-    setSelectedCustomerId(nextId);
-    setLoadingProducts(true);
-    setError('');
-    try {
-      const res = await apiClient.get('/products/available', {
-        params: nextId ? { customerId: nextId } : undefined,
-      });
-      setAvailableProducts(res.data);
-    } catch (err) {
-      const msg = extractErrorMessage(err, 'Unable to load available products for selected customer.');
-      setError(msg);
-      toast.error(msg);
-    } finally {
-      setLoadingProducts(false);
-    }
-  };
-
-  const selectedCustomer = useMemo(
-    () => customers.find((c) => String(c.customerId) === String(selectedCustomerId)) || null,
-    [customers, selectedCustomerId]
-  );
-
-  const selectedCustomerAge = useMemo(
-    () => (selectedCustomer?.dateOfBirth ? calculateAgeFromDob(selectedCustomer.dateOfBirth) : null),
-    [selectedCustomer]
+  const customerAge = useMemo(
+    () => (user?.dateOfBirth ? calculateAgeFromDob(user.dateOfBirth) : null),
+    [user?.dateOfBirth]
   );
 
   const totalCoverage = useMemo(
@@ -184,15 +146,10 @@ export default function DashboardPage() {
         <div>
           <h1>Welcome back, {user?.fullName}</h1>
           <p>
-            Review active policies across your household, monitor payment timelines, and discover eligible HealthDekho
-            coverage plans.
+            Review your active policies, monitor payment timelines, and discover eligible HealthDekho coverage plans.
           </p>
         </div>
         <div className="actions-row" style={{ marginTop: 0 }}>
-          <Link to="/policy-holders" className="btn btn-secondary">
-            <Users size={16} />
-            <span>Policy Holders</span>
-          </Link>
           <Link to="/recommendations" className="btn btn-secondary">
             <Sparkles size={16} color="var(--ai-accent)" />
             <span>AI Policy Advisor</span>
@@ -215,7 +172,7 @@ export default function DashboardPage() {
             <div>
               <strong>Operations Admin Workspace Active</strong>
               <div className="admin-banner-sub">
-                Cross-customer search, installment payment processing, and claim adjudication shortcuts:
+                Cross-customer search and installment payment processing shortcuts:
               </div>
             </div>
           </div>
@@ -244,7 +201,7 @@ export default function DashboardPage() {
       )}
 
       {loading ? (
-        <SkeletonCardGrid count={4} />
+        <SkeletonCardGrid count={3} />
       ) : (
         <div className="stats-grid">
           <div className="stat-card">
@@ -257,19 +214,6 @@ export default function DashboardPage() {
             <div className="stat-value tabular-nums">{policies.length}</div>
             <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
               {policies.filter((p) => p.status === 'ACTIVE').length} active contracts
-            </span>
-          </div>
-
-          <div className="stat-card">
-            <div className="stat-card-top">
-              <span className="stat-label">Policy Holders</span>
-              <span className="stat-icon info">
-                <Users size={18} />
-              </span>
-            </div>
-            <div className="stat-value tabular-nums">{customers.length}</div>
-            <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-              Self &amp; managed family members
             </span>
           </div>
 
@@ -408,8 +352,7 @@ export default function DashboardPage() {
                         )}
                       </div>
                       <div style={{ fontSize: '0.88rem', marginTop: '0.25rem' }}>
-                        <code style={{ fontWeight: 700 }}>{item.policyNumber}</code> ({item.policyName}) · Holder:{' '}
-                        <strong>{item.customerName}</strong>
+                        <code style={{ fontWeight: 700 }}>{item.policyNumber}</code> ({item.policyName})
                       </div>
                       <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: '0.15rem' }}>
                         {item.detail}
@@ -427,29 +370,16 @@ export default function DashboardPage() {
                           </small>
                         )}
                       </div>
-                      {item.category === 'PAYMENT' ? (
-                        <button
-                          type="button"
-                          className="btn btn-primary btn-sm"
-                          onClick={() =>
-                            navigate(`/payments?policyNumber=${encodeURIComponent(item.policyNumber)}`)
-                          }
-                        >
-                          <span>Pay Now</span>
-                          <ArrowRight size={14} />
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={() =>
-                            navigate(`/claims?policyNumber=${encodeURIComponent(item.policyNumber)}`)
-                          }
-                        >
-                          <span>View Policy</span>
-                          <ArrowRight size={14} />
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${item.category === 'PAYMENT' ? 'btn-primary' : 'btn-secondary'}`}
+                        onClick={() =>
+                          navigate(`/payments?policyNumber=${encodeURIComponent(item.policyNumber)}`)
+                        }
+                      >
+                        <span>{item.category === 'PAYMENT' ? 'Pay Now' : 'View Policy'}</span>
+                        <ArrowRight size={14} />
+                      </button>
                     </div>
                   </div>
                 );
@@ -539,85 +469,78 @@ export default function DashboardPage() {
                     transition={{ duration: 0.18 }}
                     className="policy-card"
                   >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-                      <span className="stat-icon" style={{ width: '38px', height: '38px' }}>
-                        <TypeIcon size={18} />
-                      </span>
-                      <div>
-                        <code style={{ fontWeight: 700, color: 'var(--brand-primary-dark)' }}>
-                          {policy.policyNumber}
-                        </code>
-                        <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                          Holder: {policy.customerName}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                        <span className="stat-icon" style={{ width: '38px', height: '38px' }}>
+                          <TypeIcon size={18} />
+                        </span>
+                        <div>
+                          <code style={{ fontWeight: 700, color: 'var(--brand-primary-dark)' }}>
+                            {policy.policyNumber}
+                          </code>
+                          <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                            Holder: {policy.customerName}
+                          </div>
                         </div>
                       </div>
+                      <StatusBadge value={policy.status} />
                     </div>
-                    <StatusBadge value={policy.status} />
-                  </div>
 
-                  <div>
                     <div style={{ fontWeight: 700, fontSize: '1.02rem', color: 'var(--text-primary)' }}>
                       {policy.policyName}
                     </div>
-                    {policy.customized && (
-                      <div style={{ fontSize: '0.77rem', color: 'var(--brand-primary-dark)', marginTop: '0.25rem' }}>
-                        Custom: {policy.customizationSummary}
+
+                    <div className="policy-card-meta-grid">
+                      <div>
+                        <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.73rem' }}>Sum Insured</span>
+                        <strong className="tabular-nums">{formatCurrency(policy.sumInsured)}</strong>
                       </div>
-                    )}
-                  </div>
+                      <div>
+                        <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.73rem' }}>Premium</span>
+                        <strong className="tabular-nums">
+                          {formatCurrency(policy.premiumAmount)} / {formatFrequency(policy.premiumFrequency)}
+                        </strong>
+                      </div>
+                      <div>
+                        <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.73rem' }}>Term</span>
+                        <strong>{formatTerm(policy.termMonths)}</strong>
+                      </div>
+                      <div>
+                        <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.73rem' }}>Maturity</span>
+                        <strong>{policy.maturityDate}</strong>
+                      </div>
+                    </div>
 
-                  <div className="policy-card-meta-grid">
-                    <div>
-                      <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.73rem' }}>Sum Insured</span>
-                      <strong className="tabular-nums">{formatCurrency(policy.sumInsured)}</strong>
+                    <div className="actions-row" style={{ marginTop: 'auto', paddingTop: '0.25rem' }}>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => setInspectedPolicy(policy)}
+                      >
+                        <Eye size={14} />
+                        <span>Details</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={() =>
+                          navigate(`/payments?policyNumber=${encodeURIComponent(policy.policyNumber)}`)
+                        }
+                      >
+                        <CreditCard size={14} />
+                        <span>Payments</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() =>
+                          navigate(`/claims?policyNumber=${encodeURIComponent(policy.policyNumber)}`)
+                        }
+                      >
+                        <FileCheck2 size={14} />
+                        <span>Claim</span>
+                      </button>
                     </div>
-                    <div>
-                      <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.73rem' }}>Premium</span>
-                      <strong className="tabular-nums">
-                        {formatCurrency(policy.premiumAmount)} / {formatFrequency(policy.premiumFrequency)}
-                      </strong>
-                    </div>
-                    <div>
-                      <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.73rem' }}>Term</span>
-                      <strong>{formatTerm(policy.termMonths)}</strong>
-                    </div>
-                    <div>
-                      <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.73rem' }}>Maturity</span>
-                      <strong>{policy.maturityDate}</strong>
-                    </div>
-                  </div>
-
-                  <div className="actions-row" style={{ marginTop: 'auto', paddingTop: '0.25rem' }}>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={() => setInspectedPolicy(policy)}
-                    >
-                      <Eye size={14} />
-                      <span>Details</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      onClick={() =>
-                        navigate(`/payments?policyNumber=${encodeURIComponent(policy.policyNumber)}`)
-                      }
-                    >
-                      <CreditCard size={14} />
-                      <span>Payments</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={() =>
-                        navigate(`/claims?policyNumber=${encodeURIComponent(policy.policyNumber)}`)
-                      }
-                    >
-                      <FileCheck2 size={14} />
-                      <span>Claim</span>
-                    </button>
-                  </div>
                   </motion.article>
                 );
               })}
@@ -629,7 +552,6 @@ export default function DashboardPage() {
               <thead>
                 <tr>
                   <th>Policy Identifier</th>
-                  <th>Customer</th>
                   <th>Policy Name</th>
                   <th>Policy Type</th>
                   <th>Policy Term</th>
@@ -648,15 +570,7 @@ export default function DashboardPage() {
                     <td>
                       <code><strong>{policy.policyNumber}</strong></code>
                     </td>
-                    <td>{policy.customerName}</td>
-                    <td>
-                      <div>{policy.policyName}</div>
-                      {policy.customized && (
-                        <small style={{ color: 'var(--brand-primary-dark)', display: 'block' }}>
-                          Custom: {policy.customizationSummary}
-                        </small>
-                      )}
-                    </td>
+                    <td>{policy.policyName}</td>
                     <td><StatusBadge value={policy.policyType} /></td>
                     <td>{formatTerm(policy.termMonths)}</td>
                     <td>{policy.startDate}</td>
@@ -710,69 +624,39 @@ export default function DashboardPage() {
               <span>Available Insurance Products</span>
             </h2>
             <small style={{ color: 'var(--text-muted)' }}>
-              Active plans unregistered for the selected policyholder, with live entry-age eligibility indicators.
+              Active plans you have not registered for, with live entry-age eligibility indicators.
             </small>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
-            {customers.length > 0 && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-                <label htmlFor="dashboard-product-customer" style={{ fontSize: '0.82rem', fontWeight: 600 }}>
-                  Checking for:
-                </label>
-                <select
-                  id="dashboard-product-customer"
-                  name="dashboardProductCustomer"
-                  value={selectedCustomerId}
-                  onChange={(e) => handleSelectedCustomerChange(e.target.value)}
-                  style={{
-                    padding: '0.42rem 0.7rem',
-                    borderRadius: '8px',
-                    border: '1px solid var(--border-subtle)',
-                    background: 'var(--surface-card)',
-                    fontSize: '0.85rem',
-                    fontWeight: 600,
-                  }}
-                >
-                  {customers.map((c) => (
-                    <option key={c.customerId} value={c.customerId}>
-                      {c.fullName}{c.self ? ' (Self)' : ''} · {calculateAgeFromDob(c.dateOfBirth)} yrs
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            <div className="segmented-control" role="group" aria-label="Products view mode">
-              <button
-                type="button"
-                className={`segmented-btn ${productViewMode === 'cards' ? 'active' : ''}`}
-                onClick={() => setProductViewMode('cards')}
-              >
-                {productViewMode === 'cards' && (
-                  <motion.span
-                    layoutId="dashboard-product-view"
-                    className="segmented-active-pill"
-                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                  />
-                )}
-                <LayoutGrid size={14} />
-              </button>
-              <button
-                type="button"
-                className={`segmented-btn ${productViewMode === 'table' ? 'active' : ''}`}
-                onClick={() => setProductViewMode('table')}
-              >
-                {productViewMode === 'table' && (
-                  <motion.span
-                    layoutId="dashboard-product-view"
-                    className="segmented-active-pill"
-                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                  />
-                )}
-                <List size={14} />
-              </button>
-            </div>
+          <div className="segmented-control" role="group" aria-label="Products view mode">
+            <button
+              type="button"
+              className={`segmented-btn ${productViewMode === 'cards' ? 'active' : ''}`}
+              onClick={() => setProductViewMode('cards')}
+            >
+              {productViewMode === 'cards' && (
+                <motion.span
+                  layoutId="dashboard-product-view"
+                  className="segmented-active-pill"
+                  transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                />
+              )}
+              <LayoutGrid size={14} />
+            </button>
+            <button
+              type="button"
+              className={`segmented-btn ${productViewMode === 'table' ? 'active' : ''}`}
+              onClick={() => setProductViewMode('table')}
+            >
+              {productViewMode === 'table' && (
+                <motion.span
+                  layoutId="dashboard-product-view"
+                  className="segmented-active-pill"
+                  transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                />
+              )}
+              <List size={14} />
+            </button>
           </div>
         </div>
 
@@ -830,14 +714,14 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        {loading || loadingProducts ? (
+        {loading ? (
           <SkeletonTable rows={3} columns={5} />
         ) : availableProducts.length === 0 ? (
           <EmptyState
             compact
             icon={ShieldCheck}
             title="All catalog products are registered"
-            description="All currently available insurance products are already registered for the selected customer."
+            description="All currently available insurance products are already registered for your account."
           />
         ) : filteredProducts.length === 0 ? (
           <EmptyState
@@ -866,8 +750,8 @@ export default function DashboardPage() {
               {filteredProducts.map((product) => {
                 const TypeIcon = getPolicyTypeIcon(product.policyType);
                 const ageOk =
-                  selectedCustomerAge === null ||
-                  (selectedCustomerAge >= product.minEntryAge && selectedCustomerAge <= product.maxEntryAge);
+                  customerAge === null ||
+                  (customerAge >= product.minEntryAge && customerAge <= product.maxEntryAge);
 
                 return (
                   <motion.article
@@ -880,62 +764,58 @@ export default function DashboardPage() {
                     transition={{ duration: 0.18 }}
                     className="policy-card"
                   >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-                      <span className="stat-icon info" style={{ width: '36px', height: '36px' }}>
-                        <TypeIcon size={18} />
-                      </span>
-                      <div>
-                        <code>{product.productCode}</code>
-                        <div style={{ fontWeight: 700, fontSize: '1rem', color: 'var(--text-primary)' }}>
-                          {product.policyName}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                        <span className="stat-icon info" style={{ width: '36px', height: '36px' }}>
+                          <TypeIcon size={18} />
+                        </span>
+                        <div>
+                          <code>{product.productCode}</code>
+                          <div style={{ fontWeight: 700, fontSize: '1rem', color: 'var(--text-primary)' }}>
+                            {product.policyName}
+                          </div>
                         </div>
                       </div>
+                      <StatusBadge value={product.policyType} />
                     </div>
-                    <StatusBadge value={product.policyType} />
-                  </div>
 
-                  <div className="policy-card-meta-grid">
-                    <div>
-                      <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.73rem' }}>Sum Insured</span>
-                      <strong className="tabular-nums">{formatCurrency(product.sumInsured)}</strong>
+                    <div className="policy-card-meta-grid">
+                      <div>
+                        <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.73rem' }}>Sum Insured</span>
+                        <strong className="tabular-nums">{formatCurrency(product.sumInsured)}</strong>
+                      </div>
+                      <div>
+                        <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.73rem' }}>Base Premium</span>
+                        <strong className="tabular-nums">
+                          {formatCurrency(product.premiumAmount)} / {formatFrequency(product.premiumFrequency)}
+                        </strong>
+                      </div>
+                      <div>
+                        <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.73rem' }}>Term</span>
+                        <strong>{formatTerm(product.termMonths)}</strong>
+                      </div>
+                      <div>
+                        <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.73rem' }}>Entry Age</span>
+                        <strong>{product.minEntryAge}–{product.maxEntryAge} yrs</strong>
+                      </div>
                     </div>
-                    <div>
-                      <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.73rem' }}>Base Premium</span>
-                      <strong className="tabular-nums">
-                        {formatCurrency(product.premiumAmount)} / {formatFrequency(product.premiumFrequency)}
-                      </strong>
-                    </div>
-                    <div>
-                      <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.73rem' }}>Term</span>
-                      <strong>{formatTerm(product.termMonths)}</strong>
-                    </div>
-                    <div>
-                      <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.73rem' }}>Entry Age</span>
-                      <strong>{product.minEntryAge}–{product.maxEntryAge} yrs</strong>
-                    </div>
-                  </div>
 
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', marginTop: 'auto' }}>
-                    {selectedCustomerAge !== null && (
-                      <span className={`badge ${ageOk ? 'badge-success' : 'badge-warning'}`}>
-                        {ageOk ? `Eligible (${selectedCustomerAge} yrs)` : `Age ${selectedCustomerAge} out of range`}
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      style={{ marginLeft: 'auto' }}
-                      onClick={() =>
-                        navigate(
-                          `/register-policy?productId=${product.productId}${selectedCustomerId ? `&customerId=${selectedCustomerId}` : ''}`
-                        )
-                      }
-                    >
-                      <span>Register</span>
-                      <ArrowRight size={14} />
-                    </button>
-                  </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', marginTop: 'auto' }}>
+                      {customerAge !== null && (
+                        <span className={`badge ${ageOk ? 'badge-success' : 'badge-warning'}`}>
+                          {ageOk ? `Eligible (${customerAge} yrs)` : `Age ${customerAge} out of range`}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        style={{ marginLeft: 'auto' }}
+                        onClick={() => navigate(`/register-policy?productId=${product.productId}`)}
+                      >
+                        <span>Register</span>
+                        <ArrowRight size={14} />
+                      </button>
+                    </div>
                   </motion.article>
                 );
               })}
@@ -972,11 +852,7 @@ export default function DashboardPage() {
                       <button
                         type="button"
                         className="btn btn-primary btn-sm"
-                        onClick={() =>
-                          navigate(
-                            `/register-policy?productId=${product.productId}${selectedCustomerId ? `&customerId=${selectedCustomerId}` : ''}`
-                          )
-                        }
+                        onClick={() => navigate(`/register-policy?productId=${product.productId}`)}
                       >
                         Register
                       </button>

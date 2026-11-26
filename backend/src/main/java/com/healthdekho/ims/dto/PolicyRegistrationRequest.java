@@ -10,19 +10,6 @@ public record PolicyRegistrationRequest(
 
         LocalDate startDate,
 
-        Long recommendationItemId,
-
-        Long customerId,
-
-        Boolean customized,
-
-        PolicyCustomizationOptions customization
+        Long recommendationItemId
 ) {
-    public PolicyRegistrationRequest(Long productId, LocalDate startDate, Long recommendationItemId) {
-        this(productId, startDate, recommendationItemId, null, false, null);
-    }
-
-    public PolicyRegistrationRequest(Long productId, LocalDate startDate, Long recommendationItemId, Long customerId) {
-        this(productId, startDate, recommendationItemId, customerId, false, null);
-    }
 }

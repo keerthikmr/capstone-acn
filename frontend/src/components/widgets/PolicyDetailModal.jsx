@@ -62,7 +62,7 @@ export default function PolicyDetailModal({
         </>
       }
     >
-      <div className="policy-card-meta-grid" style={{ marginBottom: '1rem' }}>
+      <div className="policy-card-meta-grid" style={{ marginBottom: '0.5rem' }}>
         <div>
           <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>Policy Type</span>
           <div style={{ marginTop: '0.2rem' }}>
@@ -116,15 +116,6 @@ export default function PolicyDetailModal({
           </div>
         )}
       </div>
-
-      {policy.customized && policy.customizationSummary && (
-        <div className="alert alert-info" style={{ marginBottom: 0 }}>
-          <div className="alert-content">
-            <strong>Custom Plan Configuration:</strong>
-            <div style={{ marginTop: '0.2rem', fontSize: '0.84rem' }}>{policy.customizationSummary}</div>
-          </div>
-        </div>
-      )}
     </Modal>
   );
 }

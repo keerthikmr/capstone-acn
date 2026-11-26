@@ -22,8 +22,6 @@ public record PolicyRegistrationResponse(
         BigDecimal totalPremiumPayable,
         PolicyStatus status,
         int installmentCount,
-        boolean customized,
-        String customizationSummary,
         String message
 ) {
 }

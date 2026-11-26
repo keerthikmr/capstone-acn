@@ -4,6 +4,8 @@ import com.healthdekho.ims.dto.CustomerProfileDto;
 import com.healthdekho.ims.dto.LoginRequest;
 import com.healthdekho.ims.dto.LoginResponse;
 import com.healthdekho.ims.entity.Customer;
+import com.healthdekho.ims.entity.CustomerStatus;
+import com.healthdekho.ims.entity.Role;
 import com.healthdekho.ims.exception.ResourceNotFoundException;
 import com.healthdekho.ims.repository.CustomerRepository;
 import com.healthdekho.ims.security.AuthenticatedUser;
@@ -41,20 +43,30 @@ public class AuthService {
         );
 
         AuthenticatedUser principal = (AuthenticatedUser) authentication.getPrincipal();
-        Customer customer = getCustomerEntity(principal.getCustomerId());
         String token = jwtService.generateToken(principal);
 
         return new LoginResponse(
                 token,
                 "Bearer",
                 jwtService.getExpirationMs(),
-                toProfileDto(customer)
+                getCurrentCustomerProfile(principal)
         );
     }
 
     @Transactional(readOnly = true)
-    public CustomerProfileDto getCurrentCustomerProfile(Long customerId) {
-        return toProfileDto(getCustomerEntity(customerId));
+    public CustomerProfileDto getCurrentCustomerProfile(AuthenticatedUser principal) {
+        if (principal.isAdmin() && (principal.getCustomerId() == null || principal.getCustomerId() == 0L)) {
+            return new CustomerProfileDto(
+                    0L,
+                    principal.getUsername(),
+                    principal.getFullName(),
+                    null,
+                    "Operations",
+                    Role.ADMIN,
+                    CustomerStatus.ACTIVE
+            );
+        }
+        return toProfileDto(getCustomerEntity(principal.getCustomerId()));
     }
 
     @Transactional(readOnly = true)

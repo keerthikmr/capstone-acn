@@ -98,3 +98,26 @@ export function calculateAgeOnDate(dobStr, referenceDateStr) {
   }
   return age;
 }
+
+export function buildInstallmentPreview(startDateStr, termMonths, frequency, installmentPremium, maxPreview = 8) {
+  if (!startDateStr || !termMonths || !frequency || !installmentPremium) return [];
+  const step = monthsPerInstallment(frequency);
+  const totalCount = Math.ceil(Number(termMonths) / step);
+  const rows = [];
+  const [year, month, day] = startDateStr.split('-').map(Number);
+
+  for (let i = 1; i <= totalCount; i++) {
+    if (i > maxPreview && i < totalCount) continue;
+    const due = new Date(Date.UTC(year, month - 1 + (i - 1) * step, day));
+    const grace = new Date(Date.UTC(due.getUTCFullYear(), due.getUTCMonth() + 1, due.getUTCDate()));
+    rows.push({
+      installmentNumber: i,
+      dueDate: due.toISOString().slice(0, 10),
+      graceEndDate: grace.toISOString().slice(0, 10),
+      amount: Number(installmentPremium),
+      isFinalJump: i === totalCount && totalCount > maxPreview,
+    });
+  }
+  return rows;
+}
+

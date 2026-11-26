@@ -1,0 +1,44 @@
+# Production profile for AWS Elastic Beanstalk + shared RDS PostgreSQL + Bedrock + Secrets Manager
+# NEVER updates or migrates the existing database: Flyway is disabled and Hibernate uses validate only.
+
+spring:
+  flyway:
+    enabled: false
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        format_sql: false
+
+  ai:
+    model:
+      chat: bedrock-converse
+    bedrock:
+      aws:
+        region: ${AWS_REGION:ap-south-1}
+      converse:
+        chat:
+          options:
+            model: ${BEDROCK_CONVERSE_MODEL:global.anthropic.claude-haiku-4-5-20251001-v1:0}
+            temperature: 0.2
+
+server:
+  port: ${SERVER_PORT:${PORT:5000}}
+
+app:
+  ai:
+    mock-enabled: ${AI_MOCK_ENABLED:false}
+    model-name: ${BEDROCK_CONVERSE_MODEL:global.anthropic.claude-haiku-4-5-20251001-v1:0}
+  admin:
+    email: ${INSURANCE_ADMIN_EMAIL:ops.admin@healthdekho.com}
+    password: ${INSURANCE_ADMIN_PASSWORD:}
+  aws:
+    secret-name: ${SECRET_NAME:prod/capstone}
+    region: ${AWS_REGION:ap-south-1}
+
+logging:
+  level:
+    com.healthdekho.ims: INFO
+    org.springframework.security: INFO

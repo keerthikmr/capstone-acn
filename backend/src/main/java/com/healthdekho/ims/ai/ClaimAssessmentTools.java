@@ -1,6 +1,7 @@
 package com.healthdekho.ims.ai;
 
 import com.healthdekho.ims.entity.CustomerPolicy;
+import com.healthdekho.ims.entity.DocumentStatus;
 import com.healthdekho.ims.entity.InsuranceClaim;
 import com.healthdekho.ims.entity.PremiumInstallment;
 import com.healthdekho.ims.entity.PremiumPayment;
@@ -9,6 +10,7 @@ import com.healthdekho.ims.repository.InsuranceClaimRepository;
 import com.healthdekho.ims.repository.PremiumInstallmentRepository;
 import com.healthdekho.ims.repository.PremiumPaymentRepository;
 import com.healthdekho.ims.service.ClaimComplianceService;
+import com.healthdekho.ims.service.PremiumCalculationHelper;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.ai.tool.annotation.ToolParam;
 import org.springframework.stereotype.Component;
@@ -17,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Read-only Spring AI tool callbacks allowing the claim advisor model to inspect
@@ -55,7 +58,7 @@ public class ClaimAssessmentTools {
 
         return new PolicyToolSnapshot(
                 policy.getPolicyNumber(),
-                policy.getEffectivePolicyName(),
+                policy.getProduct().getPolicyName(),
                 policy.getProduct().getPolicyType().name(),
                 policy.getCustomer().getCustomerId(),
                 policy.getCustomer().getFullName(),
@@ -64,7 +67,7 @@ public class ClaimAssessmentTools {
                 policy.getStatus().name(),
                 policy.getSumInsured(),
                 policy.getTotalPremiumPayable(),
-                policy.isCustomized() ? policy.getCustomizationSummary() : "Standard plan"
+                "Standard plan"
         );
     }
 
@@ -82,6 +85,7 @@ public class ClaimAssessmentTools {
                 .findByPolicyPolicyIdOrderByInstallmentNumberAsc(policy.getPolicyId());
         List<PremiumPayment> payments = paymentRepository
                 .findByInstallmentPolicyPolicyIdOrderByPaymentDateDescPaymentIdDesc(policy.getPolicyId());
+        Map<Long, BigDecimal> recordedPenalties = PremiumCalculationHelper.aggregateRecordedPenalties(payments);
 
         List<InstallmentSummary> dueUpToClaim = installments.stream()
                 .filter(inst -> !inst.getDueDate().isAfter(claimDate))
@@ -90,7 +94,7 @@ public class ClaimAssessmentTools {
                         inst.getDueDate().toString(),
                         inst.getGracePeriodEndDate().toString(),
                         inst.getScheduledAmount(),
-                        inst.getPenaltyAmount(),
+                        PremiumCalculationHelper.getRecordedPenalty(inst, recordedPenalties),
                         inst.getPaidAmount(),
                         inst.getPaymentStatus().name()
                 ))
@@ -109,7 +113,7 @@ public class ClaimAssessmentTools {
 
         ClaimComplianceService.ComplianceEvaluation eval = complianceService.evaluate(
                 policy, claimDate, policy.getSumInsured(),
-                com.healthdekho.ims.entity.DocumentStatus.AVAILABLE, true
+                DocumentStatus.VERIFIED, true
         );
 
         return new PaymentComplianceToolSnapshot(
@@ -131,9 +135,13 @@ public class ClaimAssessmentTools {
         InsuranceClaim claim = claimRepository.findByClaimNumberIgnoreCase(claimNumber)
                 .orElseThrow(() -> new IllegalArgumentException("Claim not found: " + claimNumber));
 
+        DocumentStatus apiDocStatus = claim.getDocumentStatus() == DocumentStatus.VERIFIED
+                ? DocumentStatus.AVAILABLE
+                : claim.getDocumentStatus();
+
         return new DocumentToolSnapshot(
                 claim.getClaimNumber(),
-                claim.getDocumentStatus().name(),
+                apiDocStatus.name(),
                 claim.isDocumentVerified(),
                 claim.getClaimStatus().name()
         );

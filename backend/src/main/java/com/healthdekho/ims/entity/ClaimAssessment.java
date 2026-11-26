@@ -16,7 +16,7 @@ import jakarta.persistence.Table;
 import java.time.Instant;
 
 /**
- * Auditable claim assessment snapshot keeping deterministic validations separate from AI summary.
+ * Auditable claim assessment snapshot mapped 1:1 to PDF Section 5.4.
  */
 @Entity
 @Table(name = "claim_assessment")
@@ -35,21 +35,12 @@ public class ClaimAssessment {
     @Column(name = "premium_compliance", nullable = false, length = 30)
     private PremiumComplianceStatus premiumCompliance;
 
-    @Column(name = "payment_default", nullable = false)
-    private boolean paymentDefault;
-
     @Enumerated(EnumType.STRING)
     @Column(name = "policy_validity", nullable = false, length = 30)
     private PolicyValidityStatus policyValidity;
 
     @Column(name = "document_verified", nullable = false)
     private boolean documentVerified;
-
-    @Column(name = "deterministic_eligible", nullable = false)
-    private boolean deterministicEligible;
-
-    @Column(name = "validation_reasons", nullable = false, columnDefinition = "TEXT")
-    private String validationReasons;
 
     @Column(name = "ai_summary", nullable = false, columnDefinition = "TEXT")
     private String aiSummary;
@@ -59,12 +50,6 @@ public class ClaimAssessment {
 
     @Column(name = "model_version", nullable = false, length = 100)
     private String modelVersion;
-
-    @Column(name = "prompt_version", nullable = false, length = 50)
-    private String promptVersion;
-
-    @Column(name = "ai_fallback_used", nullable = false)
-    private boolean aiFallbackUsed;
 
     @Column(name = "assessed_at", nullable = false, updatable = false)
     private Instant assessedAt;
@@ -100,14 +85,6 @@ public class ClaimAssessment {
         this.premiumCompliance = premiumCompliance;
     }
 
-    public boolean isPaymentDefault() {
-        return paymentDefault;
-    }
-
-    public void setPaymentDefault(boolean paymentDefault) {
-        this.paymentDefault = paymentDefault;
-    }
-
     public PolicyValidityStatus getPolicyValidity() {
         return policyValidity;
     }
@@ -122,22 +99,6 @@ public class ClaimAssessment {
 
     public void setDocumentVerified(boolean documentVerified) {
         this.documentVerified = documentVerified;
-    }
-
-    public boolean isDeterministicEligible() {
-        return deterministicEligible;
-    }
-
-    public void setDeterministicEligible(boolean deterministicEligible) {
-        this.deterministicEligible = deterministicEligible;
-    }
-
-    public String getValidationReasons() {
-        return validationReasons;
-    }
-
-    public void setValidationReasons(String validationReasons) {
-        this.validationReasons = validationReasons;
     }
 
     public String getAiSummary() {
@@ -162,22 +123,6 @@ public class ClaimAssessment {
 
     public void setModelVersion(String modelVersion) {
         this.modelVersion = modelVersion;
-    }
-
-    public String getPromptVersion() {
-        return promptVersion;
-    }
-
-    public void setPromptVersion(String promptVersion) {
-        this.promptVersion = promptVersion;
-    }
-
-    public boolean isAiFallbackUsed() {
-        return aiFallbackUsed;
-    }
-
-    public void setAiFallbackUsed(boolean aiFallbackUsed) {
-        this.aiFallbackUsed = aiFallbackUsed;
     }
 
     public Instant getAssessedAt() {

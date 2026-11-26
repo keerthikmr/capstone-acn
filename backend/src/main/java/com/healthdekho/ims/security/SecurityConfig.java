@@ -83,7 +83,15 @@ public class SecurityConfig {
         CorsConfiguration config = new CorsConfiguration();
         List<String> originPatterns = Arrays.stream(allowedOrigins.split(","))
                 .map(String::trim)
+                .map(s -> s.replaceAll("/+$", ""))
                 .filter(s -> !s.isEmpty())
+                .flatMap(origin -> {
+                    if (origin.startsWith("http://") && origin.endsWith(".cloudfront.net")) {
+                        return java.util.stream.Stream.of(origin, "https://" + origin.substring("http://".length()));
+                    }
+                    return java.util.stream.Stream.of(origin);
+                })
+                .distinct()
                 .toList();
         config.setAllowedOriginPatterns(originPatterns);
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));

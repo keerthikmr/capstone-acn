@@ -57,8 +57,7 @@ class SpringAiClaimAssessmentAdvisorTest {
                 provider,
                 tools,
                 false,
-                "live-test-key",
-                "gpt-4o-mini"
+                "global.anthropic.claude-haiku-4-5-20251001-v1:0"
         );
 
         InsuranceClaim claim = sampleClaim();
@@ -78,7 +77,7 @@ class SpringAiClaimAssessmentAdvisorTest {
 
         verify(requestSpec).tools(tools);
         assertThat(advice.fallbackUsed()).isFalse();
-        assertThat(advice.modelName()).isEqualTo("gpt-4o-mini");
+        assertThat(advice.modelName()).isEqualTo("global.anthropic.claude-haiku-4-5-20251001-v1:0");
         assertThat(advice.summary()).contains("Policy is valid and all due installments are settled.");
         assertThat(advice.summary()).contains("[Risk: LOW]");
     }
@@ -105,8 +104,7 @@ class SpringAiClaimAssessmentAdvisorTest {
                 provider,
                 tools,
                 false,
-                "live-test-key",
-                "gpt-4o-mini"
+                "global.anthropic.claude-haiku-4-5-20251001-v1:0"
         );
 
         InsuranceClaim claim = sampleClaim();
@@ -149,8 +147,7 @@ class SpringAiClaimAssessmentAdvisorTest {
         claim.setClaimDate(LocalDate.of(2027, 3, 15));
         claim.setClaimAmount(new BigDecimal("85000.00"));
         claim.setDescription("Hospitalization treatment claim.");
-        claim.setDocumentStatus(DocumentStatus.AVAILABLE);
-        claim.setDocumentVerified(true);
+        claim.setDocumentStatus(DocumentStatus.VERIFIED);
         return claim;
     }
 }

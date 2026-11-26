@@ -4,21 +4,19 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
-import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
-import jakarta.persistence.JoinColumn;
-import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
 
 import java.time.Instant;
 import java.time.LocalDate;
 
 /**
- * Authenticated customer or operations user profile.
+ * Authenticated customer profile mapped 1:1 to the PDF schema.
  */
 @Entity
 @Table(name = "customer")
@@ -29,15 +27,11 @@ public class Customer {
     @Column(name = "customer_id")
     private Long customerId;
 
-    @Column(name = "email", unique = true, length = 255)
+    @Column(name = "email", nullable = false, unique = true, length = 255)
     private String email;
 
-    @Column(name = "password_hash", length = 255)
+    @Column(name = "password_hash", nullable = false, length = 255)
     private String passwordHash;
-
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "managed_by_customer_id")
-    private Customer managedBy;
 
     @Column(name = "full_name", nullable = false, length = 150)
     private String fullName;
@@ -48,8 +42,7 @@ public class Customer {
     @Column(name = "phone", nullable = false, length = 20)
     private String phone;
 
-    @Enumerated(EnumType.STRING)
-    @Column(name = "role", nullable = false, length = 20)
+    @Transient
     private Role role = Role.CUSTOMER;
 
     @Enumerated(EnumType.STRING)
@@ -138,14 +131,6 @@ public class Customer {
 
     public void setStatus(CustomerStatus status) {
         this.status = status;
-    }
-
-    public Customer getManagedBy() {
-        return managedBy;
-    }
-
-    public void setManagedBy(Customer managedBy) {
-        this.managedBy = managedBy;
     }
 
     public Instant getCreatedAt() {

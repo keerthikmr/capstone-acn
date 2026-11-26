@@ -112,8 +112,8 @@ export default function LoginPage() {
               Clarity and confidence for every policy you hold.
             </motion.h1>
             <p style={{ color: 'var(--brand-hero-muted)', fontSize: '0.98rem', maxWidth: '46ch', margin: 0 }}>
-              Manage family protection, customize IRDAI-aligned coverage, get Spring AI plan guidance, and track
-              installments and claims in one unified portal.
+              View your active insurance portfolio, get Spring AI plan guidance, register eligible coverage, and
+              manage installment payments in one unified portal.
             </p>
 
             <motion.div
@@ -134,9 +134,9 @@ export default function LoginPage() {
               <div className="login-feature-card">
                 <ShieldCheck size={20} color="var(--brand-hero-accent)" style={{ flexShrink: 0, marginTop: '0.15rem' }} />
                 <div>
-                  <strong style={{ display: 'block', fontSize: '0.93rem' }}>Live Plan Customizer &amp; Claims</strong>
+                  <strong style={{ display: 'block', fontSize: '0.93rem' }}>Deterministic Policy Registration</strong>
                   <span style={{ fontSize: '0.82rem', color: 'var(--brand-hero-muted)' }}>
-                    Tailor coverage tiers, tenures, and riders with real-time schedule &amp; claim compliance checks.
+                    Automatic entry-age validation, maturity dates, and full installment schedule creation.
                   </span>
                 </div>
               </div>
@@ -265,7 +265,7 @@ export default function LoginPage() {
                   >
                     <div style={{ paddingTop: '0.65rem' }}>
                       <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginBottom: '0.5rem' }}>
-                        Click any profile below to autofill credentials (Password: <code>Password@123</code>):
+                        Click any profile below to autofill credentials (Default customer password: <code>Password@123</code>):
                       </div>
                       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '0.45rem' }}>
                         {DEMO_ACCOUNTS.map((acct) => (

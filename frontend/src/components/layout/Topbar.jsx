@@ -4,9 +4,8 @@ import ThemeToggle from '../ui/ThemeToggle';
 
 const ROUTE_TITLES = {
   '/dashboard': 'Customer Dashboard',
-  '/policy-holders': 'Policy Holders & Family',
   '/recommendations': 'AI Insurance Policy Advisor',
-  '/register-policy': 'Policy Registration & Configurator',
+  '/register-policy': 'Policy Registration',
   '/payments': 'Premium Payment Management',
   '/search': 'Customer Policy Search',
   '/claims': 'Claims & AI Adjudication',

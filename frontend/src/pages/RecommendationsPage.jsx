@@ -10,7 +10,6 @@ import {
   History,
   Info,
   Sparkles,
-  User,
 } from 'lucide-react';
 import apiClient, { extractErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
@@ -52,8 +51,6 @@ export default function RecommendationsPage() {
   const toast = useToast();
   const navigate = useNavigate();
 
-  const [customers, setCustomers] = useState([]);
-  const [selectedCustomerId, setSelectedCustomerId] = useState('');
   const [dateOfBirth, setDateOfBirth] = useState(user?.dateOfBirth || '');
   const [insuranceGoals, setInsuranceGoals] = useState('');
   const [preferredTerm, setPreferredTerm] = useState('');
@@ -69,31 +66,26 @@ export default function RecommendationsPage() {
   const isFutureDob = Boolean(dateOfBirth && dateOfBirth > todayIso);
   const calculatedAge = isFutureDob ? null : calculateAgeFromDob(dateOfBirth);
 
-  const selectedCustomer = customers.find((c) => String(c.customerId) === String(selectedCustomerId));
   const isDobOverridden = Boolean(
-    selectedCustomer?.dateOfBirth && dateOfBirth && selectedCustomer.dateOfBirth !== dateOfBirth
+    user?.dateOfBirth && dateOfBirth && user.dateOfBirth !== dateOfBirth
   );
+
+  useEffect(() => {
+    if (user?.dateOfBirth && !dateOfBirth) {
+      setDateOfBirth(user.dateOfBirth);
+    }
+  }, [user?.dateOfBirth, dateOfBirth]);
 
   useEffect(() => {
     let active = true;
     async function loadInitial() {
       try {
-        const [historyRes, customersRes] = await Promise.all([
-          apiClient.get('/recommendations'),
-          apiClient.get('/customers'),
-        ]);
+        const historyRes = await apiClient.get('/recommendations');
         if (!active) return;
 
         setHistory(historyRes.data);
         if (historyRes.data.length > 0) {
           setLatestResult(historyRes.data[0]);
-        }
-
-        setCustomers(customersRes.data);
-        const selfCustomer = customersRes.data.find((c) => c.self) || customersRes.data[0];
-        if (selfCustomer) {
-          setSelectedCustomerId(String(selfCustomer.customerId));
-          setDateOfBirth(selfCustomer.dateOfBirth);
         }
       } catch (err) {
         if (active) {
@@ -113,14 +105,6 @@ export default function RecommendationsPage() {
     };
   }, [toast]);
 
-  const handleCustomerChange = (nextId) => {
-    setSelectedCustomerId(nextId);
-    const match = customers.find((c) => String(c.customerId) === String(nextId));
-    if (match?.dateOfBirth) {
-      setDateOfBirth(match.dateOfBirth);
-    }
-  };
-
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
@@ -139,7 +123,6 @@ export default function RecommendationsPage() {
         insuranceGoals: insuranceGoals.trim() || null,
         preferredTerm: preferredTerm.trim() || null,
         preferredPolicyType: preferredPolicyType || null,
-        customerId: selectedCustomerId ? Number(selectedCustomerId) : null,
       };
       const res = await apiClient.post('/recommendations', payload);
       setLatestResult(res.data);
@@ -166,7 +149,7 @@ export default function RecommendationsPage() {
           <h1>AI Insurance Policy Advisor</h1>
           <p>
             Generate personalized policy recommendations powered by Spring AI, strictly grounded in eligible catalog
-            plans the selected policyholder has not already registered for.
+            plans you have not already registered for.
           </p>
         </div>
       </div>
@@ -186,7 +169,7 @@ export default function RecommendationsPage() {
               <span>Your Insurance Preferences</span>
             </h2>
             <small style={{ color: 'var(--text-muted)' }}>
-              Select a policyholder, set optional preferences, and let the advisor rank eligible unregistered plans.
+              Adjust optional preferences and let the advisor rank eligible unregistered plans.
             </small>
           </div>
           {isFutureDob ? (
@@ -200,30 +183,6 @@ export default function RecommendationsPage() {
 
         <form onSubmit={handleSubmit} noValidate>
           <div className="form-grid" style={{ marginBottom: '1rem' }}>
-            {customers.length > 0 && (
-              <div className="form-field">
-                <label htmlFor="rec-customer">Recommend For Customer</label>
-                <div className="input-wrap">
-                  <span className="input-icon-left">
-                    <User size={16} />
-                  </span>
-                  <select
-                    id="rec-customer"
-                    name="customerId"
-                    style={{ paddingLeft: '2.35rem' }}
-                    value={selectedCustomerId}
-                    onChange={(e) => handleCustomerChange(e.target.value)}
-                  >
-                    {customers.map((c) => (
-                      <option key={c.customerId} value={c.customerId}>
-                        {c.fullName}{c.self ? ' (Self)' : ''}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-            )}
-
             <div className="form-field">
               <label htmlFor="rec-dob">Date of Birth</label>
               <div className="input-wrap">
@@ -275,8 +234,8 @@ export default function RecommendationsPage() {
               <Info size={17} />
               <div className="alert-content" style={{ fontSize: '0.84rem' }}>
                 <strong>Exploring hypothetical age ({calculatedAge} yrs):</strong> Overriding DOB previews
-                recommendations for that age, while actual policy registration validates the customer&apos;s persisted
-                profile DOB ({selectedCustomer?.dateOfBirth}).
+                recommendations for that age, while actual policy registration validates your persisted
+                profile DOB ({user?.dateOfBirth}).
               </div>
             </div>
           )}
@@ -385,7 +344,7 @@ export default function RecommendationsPage() {
               compact
               icon={Sparkles}
               title="No matching eligible unregistered products"
-              description="No eligible unregistered insurance products match this customer's entry age right now."
+              description="No eligible unregistered insurance products match your entry age right now."
             />
           ) : (
             <div className="cards-grid">
@@ -440,13 +399,11 @@ export default function RecommendationsPage() {
                         className="btn btn-primary btn-sm"
                         onClick={() =>
                           navigate(
-                            `/register-policy?productId=${item.productId}&recommendationItemId=${item.recommendationItemId}${
-                              latestResult.customerId ? `&customerId=${latestResult.customerId}` : ''
-                            }`
+                            `/register-policy?productId=${item.productId}&recommendationItemId=${item.recommendationItemId}`
                           )
                         }
                       >
-                        <span>Customize &amp; Register</span>
+                        <span>Register</span>
                         <ArrowRight size={14} />
                       </button>
                     )}

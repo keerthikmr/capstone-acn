@@ -30,7 +30,7 @@ import java.util.stream.Collectors;
 @Service
 public class RecommendationService {
 
-    private final CustomerManagementService customerManagementService;
+    private final CustomerRepository customerRepository;
     private final InsuranceProductRepository productRepository;
     private final CustomerPolicyRepository customerPolicyRepository;
     private final AiRecommendationRequestRepository recommendationRequestRepository;
@@ -39,7 +39,7 @@ public class RecommendationService {
     private final String promptVersion;
 
     public RecommendationService(
-            CustomerManagementService customerManagementService,
+            CustomerRepository customerRepository,
             InsuranceProductRepository productRepository,
             CustomerPolicyRepository customerPolicyRepository,
             AiRecommendationRequestRepository recommendationRequestRepository,
@@ -47,7 +47,7 @@ public class RecommendationService {
             @Value("${app.ai.model-version:deployment-v1}") String modelVersion,
             @Value("${app.ai.prompt-version:rec-v1}") String promptVersion
     ) {
-        this.customerManagementService = customerManagementService;
+        this.customerRepository = customerRepository;
         this.productRepository = productRepository;
         this.customerPolicyRepository = customerPolicyRepository;
         this.recommendationRequestRepository = recommendationRequestRepository;
@@ -57,8 +57,12 @@ public class RecommendationService {
     }
 
     @Transactional
-    public RecommendationResponseDto generateRecommendations(Long accountCustomerId, RecommendationRequestDto request) {
-        Customer customer = customerManagementService.resolveTargetCustomer(accountCustomerId, request.customerId());
+    public RecommendationResponseDto generateRecommendations(Long customerId, RecommendationRequestDto request) {
+        if (customerId == null || customerId <= 0L) {
+            throw new BusinessValidationException("Sign in with a customer account to generate recommendations.");
+        }
+        Customer customer = customerRepository.findById(customerId)
+                .orElseThrow(() -> new ResourceNotFoundException("Customer not found for ID: " + customerId));
 
         LocalDate effectiveDob = request.dateOfBirth() != null
                 ? request.dateOfBirth()
@@ -119,9 +123,11 @@ public class RecommendationService {
     }
 
     @Transactional(readOnly = true)
-    public List<RecommendationResponseDto> getRecommendationHistory(Long accountCustomerId) {
-        List<Long> authorizedIds = customerManagementService.getAuthorizedCustomerIds(accountCustomerId);
-        return recommendationRequestRepository.findByCustomerCustomerIdInOrderByRequestedAtDesc(authorizedIds)
+    public List<RecommendationResponseDto> getRecommendationHistory(Long customerId) {
+        if (customerId == null || customerId <= 0L) {
+            return List.of();
+        }
+        return recommendationRequestRepository.findByCustomerCustomerIdOrderByRequestedAtDesc(customerId)
                 .stream()
                 .map(this::toResponseDto)
                 .toList();

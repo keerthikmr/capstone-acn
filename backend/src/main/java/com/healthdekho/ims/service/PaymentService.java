@@ -25,6 +25,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -43,18 +44,15 @@ public class PaymentService {
     private final CustomerPolicyRepository customerPolicyRepository;
     private final PremiumInstallmentRepository installmentRepository;
     private final PremiumPaymentRepository paymentRepository;
-    private final CustomerManagementService customerManagementService;
 
     public PaymentService(
             CustomerPolicyRepository customerPolicyRepository,
             PremiumInstallmentRepository installmentRepository,
-            PremiumPaymentRepository paymentRepository,
-            CustomerManagementService customerManagementService
+            PremiumPaymentRepository paymentRepository
     ) {
         this.customerPolicyRepository = customerPolicyRepository;
         this.installmentRepository = installmentRepository;
         this.paymentRepository = paymentRepository;
-        this.customerManagementService = customerManagementService;
     }
 
     @Transactional(readOnly = true)
@@ -83,6 +81,12 @@ public class PaymentService {
         LocalDate paymentDate = request.paymentDate() != null ? request.paymentDate() : LocalDate.now();
         List<PremiumInstallment> allInstallments = installmentRepository
                 .findByPolicyPolicyIdOrderByInstallmentNumberAsc(policy.getPolicyId());
+        List<PremiumPayment> existingPayments = paymentRepository
+                .findByInstallmentPolicyPolicyIdOrderByPaymentDateDescPaymentIdDesc(policy.getPolicyId());
+        Map<Long, BigDecimal> recordedPenalties = new HashMap<>(
+                PremiumCalculationHelper.aggregateRecordedPenalties(existingPayments)
+        );
+
         Map<Long, PremiumInstallment> installmentMap = allInstallments.stream()
                 .collect(Collectors.toMap(PremiumInstallment::getInstallmentId, Function.identity()));
 
@@ -102,7 +106,7 @@ public class PaymentService {
             requestedById.put(item.installmentId(), item);
         }
 
-        validateSequentialInstallmentOrder(allInstallments, requestedById, paymentDate);
+        validateSequentialInstallmentOrder(allInstallments, recordedPenalties, requestedById, paymentDate);
 
         List<PaymentTransactionDto> createdTransactions = new ArrayList<>();
         for (PremiumInstallment installment : allInstallments) {
@@ -112,6 +116,7 @@ public class PaymentService {
             }
             PaymentTransactionDto txDto = applyInstallmentPayment(
                     installment,
+                    recordedPenalties,
                     item.amount(),
                     paymentDate,
                     normalizedMethod
@@ -133,6 +138,7 @@ public class PaymentService {
 
     private void validateSequentialInstallmentOrder(
             List<PremiumInstallment> allInstallments,
+            Map<Long, BigDecimal> recordedPenalties,
             Map<Long, InstallmentPaymentRequestItem> requestedById,
             LocalDate paymentDate
     ) {
@@ -144,8 +150,11 @@ public class PaymentService {
                 continue;
             }
 
-            BigDecimal newlyAssessedPenalty = PremiumCalculationHelper.calculatePotentialPenalty(installment, paymentDate);
-            BigDecimal effectivePenalty = installment.getPenaltyAmount().add(newlyAssessedPenalty);
+            BigDecimal recordedPenalty = PremiumCalculationHelper.getRecordedPenalty(installment, recordedPenalties);
+            BigDecimal newlyAssessedPenalty = PremiumCalculationHelper.calculatePotentialPenalty(
+                    installment, recordedPenalty, paymentDate
+            );
+            BigDecimal effectivePenalty = recordedPenalty.add(newlyAssessedPenalty);
             BigDecimal outstandingBeforePayment = installment.getScheduledAmount()
                     .add(effectivePenalty)
                     .subtract(installment.getPaidAmount())
@@ -183,6 +192,7 @@ public class PaymentService {
 
     private PaymentTransactionDto applyInstallmentPayment(
             PremiumInstallment installment,
+            Map<Long, BigDecimal> recordedPenalties,
             BigDecimal requestedAmount,
             LocalDate paymentDate,
             String paymentMethod
@@ -194,8 +204,11 @@ public class PaymentService {
             );
         }
 
-        BigDecimal newlyAssessedPenalty = PremiumCalculationHelper.calculatePotentialPenalty(installment, paymentDate);
-        BigDecimal effectivePenalty = installment.getPenaltyAmount().add(newlyAssessedPenalty);
+        BigDecimal recordedPenalty = PremiumCalculationHelper.getRecordedPenalty(installment, recordedPenalties);
+        BigDecimal newlyAssessedPenalty = PremiumCalculationHelper.calculatePotentialPenalty(
+                installment, recordedPenalty, paymentDate
+        );
+        BigDecimal effectivePenalty = recordedPenalty.add(newlyAssessedPenalty);
         BigDecimal totalDueWithPenalty = installment.getScheduledAmount().add(effectivePenalty);
         BigDecimal outstandingBeforePayment = totalDueWithPenalty
                 .subtract(installment.getPaidAmount())
@@ -220,7 +233,7 @@ public class PaymentService {
         }
 
         if (newlyAssessedPenalty.compareTo(BigDecimal.ZERO) > 0) {
-            installment.setPenaltyAmount(effectivePenalty);
+            recordedPenalties.put(installment.getInstallmentId(), effectivePenalty);
         }
 
         BigDecimal updatedPaid = installment.getPaidAmount().add(amountToPay);
@@ -275,7 +288,7 @@ public class PaymentService {
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Policy not found for identifier: " + policyNumber.trim()));
 
-        if (!customerManagementService.canAccessCustomer(user, policy.getCustomer())) {
+        if (!user.isAdmin() && !policy.getCustomer().getCustomerId().equals(user.getCustomerId())) {
             throw new AccessDeniedException("You are not authorized to access policy " + policy.getPolicyNumber());
         }
         return policy;
@@ -286,26 +299,29 @@ public class PaymentService {
                 .findByPolicyPolicyIdOrderByInstallmentNumberAsc(policy.getPolicyId());
         List<PremiumPayment> payments = paymentRepository
                 .findByInstallmentPolicyPolicyIdOrderByPaymentDateDescPaymentIdDesc(policy.getPolicyId());
+        Map<Long, BigDecimal> recordedPenalties = PremiumCalculationHelper.aggregateRecordedPenalties(payments);
 
         List<InstallmentDto> installmentDtos = installments.stream()
-                .map(inst -> toInstallmentDto(inst, referenceDate))
+                .map(inst -> toInstallmentDto(inst, recordedPenalties, referenceDate))
                 .toList();
 
         List<PaymentTransactionDto> paymentDtos = payments.stream()
                 .map(this::toTransactionDto)
                 .toList();
 
-        BigDecimal totalPenalty = PremiumCalculationHelper.sumPenaltyAmount(installments);
+        BigDecimal totalPenalty = PremiumCalculationHelper.sumPenaltyAmount(installments, recordedPenalties);
         BigDecimal totalPaid = PremiumCalculationHelper.sumPaidAmount(installments);
-        BigDecimal totalRemaining = PremiumCalculationHelper.calculateRemainingPolicyBalance(policy, installments);
+        BigDecimal totalRemaining = PremiumCalculationHelper.calculateRemainingPolicyBalance(
+                policy, installments, recordedPenalties
+        );
 
         return new PolicyPaymentDetailsDto(
                 policy.getPolicyId(),
                 policy.getPolicyNumber(),
                 policy.getCustomer().getFullName(),
-                policy.getEffectivePolicyName(),
+                policy.getProduct().getPolicyName(),
                 policy.getProduct().getPolicyType(),
-                policy.getEffectiveTermMonths(),
+                policy.getProduct().getTermMonths(),
                 policy.getStartDate(),
                 policy.getMaturityDate(),
                 policy.getStatus(),
@@ -313,17 +329,24 @@ public class PaymentService {
                 totalPenalty,
                 totalPaid,
                 totalRemaining,
-                policy.isCustomized(),
-                policy.getCustomizationSummary(),
                 installmentDtos,
                 paymentDtos
         );
     }
 
-    private InstallmentDto toInstallmentDto(PremiumInstallment installment, LocalDate referenceDate) {
-        PaymentStatus effectiveStatus = PremiumCalculationHelper.resolveEffectiveStatus(installment, referenceDate);
-        BigDecimal previewPenalty = PremiumCalculationHelper.calculatePotentialPenalty(installment, referenceDate);
-        BigDecimal effectivePenalty = installment.getPenaltyAmount().add(previewPenalty);
+    private InstallmentDto toInstallmentDto(
+            PremiumInstallment installment,
+            Map<Long, BigDecimal> recordedPenalties,
+            LocalDate referenceDate
+    ) {
+        BigDecimal recordedPenalty = PremiumCalculationHelper.getRecordedPenalty(installment, recordedPenalties);
+        PaymentStatus effectiveStatus = PremiumCalculationHelper.resolveEffectiveStatus(
+                installment, recordedPenalty, referenceDate
+        );
+        BigDecimal previewPenalty = PremiumCalculationHelper.calculatePotentialPenalty(
+                installment, recordedPenalty, referenceDate
+        );
+        BigDecimal effectivePenalty = recordedPenalty.add(previewPenalty);
         BigDecimal outstanding = installment.getScheduledAmount()
                 .add(effectivePenalty)
                 .subtract(installment.getPaidAmount())
@@ -361,8 +384,13 @@ public class PaymentService {
         );
     }
 
-    private String generateTransactionReference() {
-        Long seq = paymentRepository.nextTransactionSequence();
-        return "TXN-HD-%06d".formatted(seq);
+    private synchronized String generateTransactionReference() {
+        long candidate = paymentRepository.findMaxPaymentId() + 1;
+        String ref = "TXN-HD-%06d".formatted(candidate);
+        while (paymentRepository.existsByTransactionReferenceIgnoreCase(ref)) {
+            candidate++;
+            ref = "TXN-HD-%06d".formatted(candidate);
+        }
+        return ref;
     }
 }

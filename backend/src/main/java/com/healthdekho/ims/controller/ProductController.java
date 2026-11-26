@@ -8,7 +8,6 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -25,10 +24,9 @@ public class ProductController {
 
     @GetMapping("/available")
     public ResponseEntity<List<InsuranceProductDto>> getAvailableProducts(
-            @AuthenticationPrincipal AuthenticatedUser user,
-            @RequestParam(required = false) Long customerId
+            @AuthenticationPrincipal AuthenticatedUser user
     ) {
-        return ResponseEntity.ok(productService.getAvailableProductsForAccount(user.getCustomerId(), customerId));
+        return ResponseEntity.ok(productService.getAvailableProductsForCustomer(user.getCustomerId()));
     }
 
     @GetMapping("/{productId}")

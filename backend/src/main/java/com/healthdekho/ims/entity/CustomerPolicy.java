@@ -24,21 +24,15 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Registered insurance policy owned by a customer.
+ * Registered insurance policy owned by a customer (mapped 1:1 to PDF schema).
  */
 @Entity
 @Table(
         name = "customer_policy",
-        uniqueConstraints = {
-                @UniqueConstraint(
-                        name = "uq_customer_policy_customer_product",
-                        columnNames = {"customer_id", "product_id"}
-                ),
-                @UniqueConstraint(
-                        name = "uq_customer_policy_customer_config",
-                        columnNames = {"customer_id", "configuration_signature"}
-                )
-        }
+        uniqueConstraints = @UniqueConstraint(
+                name = "uq_customer_policy_customer_product",
+                columnNames = {"customer_id", "product_id"}
+        )
 )
 public class CustomerPolicy {
 
@@ -49,21 +43,6 @@ public class CustomerPolicy {
 
     @Column(name = "policy_number", nullable = false, unique = true, length = 50)
     private String policyNumber;
-
-    @Column(name = "policy_name", nullable = false, length = 200)
-    private String policyName;
-
-    @Column(name = "term_months", nullable = false)
-    private Integer termMonths;
-
-    @Column(name = "customized", nullable = false)
-    private boolean customized;
-
-    @Column(name = "customization_summary", columnDefinition = "TEXT")
-    private String customizationSummary;
-
-    @Column(name = "configuration_signature", nullable = false, length = 255)
-    private String configurationSignature;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "customer_id", nullable = false)
@@ -124,54 +103,6 @@ public class CustomerPolicy {
 
     public void setPolicyNumber(String policyNumber) {
         this.policyNumber = policyNumber;
-    }
-
-    public String getPolicyName() {
-        return policyName;
-    }
-
-    public void setPolicyName(String policyName) {
-        this.policyName = policyName;
-    }
-
-    public String getEffectivePolicyName() {
-        return policyName != null ? policyName : product.getPolicyName();
-    }
-
-    public Integer getTermMonths() {
-        return termMonths;
-    }
-
-    public void setTermMonths(Integer termMonths) {
-        this.termMonths = termMonths;
-    }
-
-    public Integer getEffectiveTermMonths() {
-        return termMonths != null ? termMonths : product.getTermMonths();
-    }
-
-    public boolean isCustomized() {
-        return customized;
-    }
-
-    public void setCustomized(boolean customized) {
-        this.customized = customized;
-    }
-
-    public String getCustomizationSummary() {
-        return customizationSummary;
-    }
-
-    public void setCustomizationSummary(String customizationSummary) {
-        this.customizationSummary = customizationSummary;
-    }
-
-    public String getConfigurationSignature() {
-        return configurationSignature;
-    }
-
-    public void setConfigurationSignature(String configurationSignature) {
-        this.configurationSignature = configurationSignature;
     }
 
     public Customer getCustomer() {

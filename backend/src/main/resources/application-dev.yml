@@ -4,6 +4,14 @@ spring:
     username: ${DB_USERNAME:sa}
     password: ${DB_PASSWORD:}
 
+  ai:
+    model:
+      chat: none
+
+app:
+  ai:
+    mock-enabled: ${AI_MOCK_ENABLED:true}
+
 logging:
   level:
     com.healthdekho.ims: DEBUG
