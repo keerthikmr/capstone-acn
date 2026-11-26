@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { motion } from 'framer-motion';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -572,14 +573,28 @@ export default function PolicyRegistrationPage() {
                         className={`segmented-btn ${!isCustomized ? 'active' : ''}`}
                         onClick={() => handleModeChange(false)}
                       >
-                        Standard Preset (As-Is)
+                        {!isCustomized && (
+                          <motion.span
+                            layoutId="reg-mode-pill"
+                            className="segmented-active-pill"
+                            transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                          />
+                        )}
+                        <span>Standard Preset (As-Is)</span>
                       </button>
                       <button
                         type="button"
                         className={`segmented-btn ${isCustomized ? 'active' : ''}`}
                         onClick={() => handleModeChange(true)}
                       >
-                        Customize Plan
+                        {isCustomized && (
+                          <motion.span
+                            layoutId="reg-mode-pill"
+                            className="segmented-active-pill"
+                            transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                          />
+                        )}
+                        <span>Customize Plan</span>
                       </button>
                     </div>
                   </div>
@@ -904,19 +919,7 @@ export default function PolicyRegistrationPage() {
       >
         {confirmation && (
           <div style={{ display: 'grid', gap: '0.9rem' }}>
-            <div
-              style={{
-                padding: '1rem 1.15rem',
-                borderRadius: '12px',
-                background: 'var(--brand-primary-soft)',
-                border: '1px solid rgba(13, 118, 110, 0.2)',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                flexWrap: 'wrap',
-                gap: '0.5rem',
-              }}
-            >
+            <div className="quote-highlight-box" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: 0 }}>
               <div>
                 <div style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--brand-primary-dark)', textTransform: 'uppercase' }}>
                   Generated Policy Identifier

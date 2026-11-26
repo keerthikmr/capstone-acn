@@ -17,6 +17,7 @@ body {
   color: var(--text-primary);
   line-height: 1.55;
   overflow-x: hidden;
+  transition: background-color 0.22s ease, color 0.18s ease;
 }
 
 h1,
@@ -58,6 +59,22 @@ input,
 select,
 textarea {
   font-family: inherit;
+}
+
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  z-index: 100;
+  padding: 0.6rem 1rem;
+  background: var(--brand-primary);
+  color: var(--on-brand);
+  border-radius: 0 0 8px 0;
+  font-weight: 700;
+}
+
+.skip-link:focus {
+  left: 0;
 }
 
 @keyframes shimmer {

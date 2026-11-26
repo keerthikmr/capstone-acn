@@ -3,6 +3,7 @@
   min-height: 100vh;
   display: flex;
   background: var(--bg-canvas);
+  transition: background-color 0.22s ease;
 }
 
 .sidebar {
@@ -16,7 +17,11 @@
   display: flex;
   flex-direction: column;
   z-index: 40;
-  transition: width 0.22s cubic-bezier(0.22, 1, 0.36, 1), transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  transition:
+    width 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.22s ease,
+    border-color 0.2s ease;
   box-shadow: var(--shadow-xs);
 }
 
@@ -48,13 +53,13 @@
   flex-shrink: 0;
   border-radius: 10px;
   background: var(--brand-gradient);
-  color: #fff;
+  color: var(--on-brand);
   display: grid;
   place-items: center;
   font-family: var(--font-display);
   font-weight: 800;
   font-size: 0.95rem;
-  box-shadow: 0 4px 12px rgba(13, 118, 110, 0.25);
+  box-shadow: var(--shadow-brand-sm);
 }
 
 .brand-text {
@@ -134,8 +139,9 @@
   font-size: 0.9rem;
   font-weight: 500;
   color: var(--text-secondary);
-  transition: background 0.16s ease, color 0.16s ease, transform 0.12s ease;
+  transition: color 0.16s ease, background-color 0.16s ease;
   position: relative;
+  isolation: isolate;
 }
 
 .sidebar-link:hover {
@@ -144,20 +150,17 @@
 }
 
 .sidebar-link.active {
-  background: var(--brand-primary-soft);
   color: var(--brand-primary-dark);
   font-weight: 600;
 }
 
-.sidebar-link.active::before {
-  content: '';
+.sidebar-active-bg {
   position: absolute;
-  left: -0.75rem;
-  top: 20%;
-  bottom: 20%;
-  width: 3.5px;
-  border-radius: 0 4px 4px 0;
-  background: var(--brand-primary);
+  inset: 0;
+  border-radius: 10px;
+  background: var(--brand-primary-soft);
+  border-left: 3.5px solid var(--brand-primary);
+  z-index: -1;
 }
 
 .sidebar.collapsed .sidebar-link {
@@ -194,7 +197,7 @@
   height: 36px;
   border-radius: 999px;
   background: var(--brand-gradient);
-  color: #fff;
+  color: var(--on-brand);
   font-family: var(--font-display);
   font-weight: 700;
   font-size: 0.84rem;
@@ -235,6 +238,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
+  transition: background-color 0.22s ease, border-color 0.2s ease;
 }
 
 .topbar-left {
@@ -289,7 +293,7 @@
   letter-spacing: 0.03em;
   background: var(--brand-primary-soft);
   color: var(--brand-primary-dark);
-  border: 1px solid rgba(13, 118, 110, 0.18);
+  border: 1px solid var(--brand-primary-border);
 }
 
 .role-chip.admin {
@@ -367,7 +371,7 @@
     display: block;
     position: fixed;
     inset: 0;
-    background: rgba(15, 23, 42, 0.45);
+    background: var(--backdrop-drawer);
     backdrop-filter: blur(2px);
     z-index: 35;
   }
@@ -378,5 +382,11 @@
 
   .main-content {
     padding: 1.25rem 1rem 2.75rem;
+  }
+}
+
+@media (max-width: 640px) {
+  .role-chip-text {
+    display: none;
   }
 }

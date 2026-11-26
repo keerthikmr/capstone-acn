@@ -1,5 +1,6 @@
 import { ChevronRight, Menu, ShieldCheck, UserCheck } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
+import ThemeToggle from '../ui/ThemeToggle';
 
 const ROUTE_TITLES = {
   '/dashboard': 'Customer Dashboard',
@@ -38,10 +39,13 @@ export default function Topbar({ user, onOpenMobileMenu }) {
       </div>
 
       <div className="topbar-right">
+        <ThemeToggle compact />
         {user && (
           <span className={`role-chip ${isAdmin ? 'admin' : ''}`}>
             {isAdmin ? <ShieldCheck size={14} /> : <UserCheck size={14} />}
-            <span>{isAdmin ? 'OPERATIONS ADMIN' : 'CUSTOMER ACCOUNT'}</span>
+            <span className="role-chip-text">
+              {isAdmin ? 'OPERATIONS ADMIN' : 'CUSTOMER ACCOUNT'}
+            </span>
           </span>
         )}
       </div>

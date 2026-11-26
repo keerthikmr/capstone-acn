@@ -27,6 +27,9 @@ export default function AppShell({ children }) {
 
   return (
     <div className={`app-layout ${collapsed ? 'sidebar-collapsed' : ''}`}>
+      <a href="#main-workspace" className="skip-link">
+        Skip to main content
+      </a>
       <Sidebar
         user={user}
         collapsed={collapsed}
@@ -37,7 +40,9 @@ export default function AppShell({ children }) {
       />
       <div className="app-main-wrap">
         <Topbar user={user} onOpenMobileMenu={() => setMobileOpen(true)} />
-        <main className="main-content">{children}</main>
+        <main id="main-workspace" className="main-content">
+          {children}
+        </main>
       </div>
     </div>
   );

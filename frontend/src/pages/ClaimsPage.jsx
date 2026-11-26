@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { motion } from 'framer-motion';
 import {
   AlertTriangle,
   Bot,
@@ -750,9 +751,11 @@ export default function ClaimsPage() {
                   <span className="tabular-nums" style={{ fontWeight: 700 }}>{claimSumRatio}%</span>
                 </div>
                 <div className="progress-track" style={{ height: '8px' }}>
-                  <div
+                  <motion.div
+                    initial={{ width: 0 }}
+                    animate={{ width: `${claimSumRatio}%` }}
+                    transition={{ type: 'spring', stiffness: 240, damping: 26 }}
                     style={{
-                      width: `${claimSumRatio}%`,
                       background:
                         Number(selectedClaim.claimAmount) > Number(selectedClaim.sumInsured)
                           ? 'var(--danger)'

@@ -1,4 +1,5 @@
-import { NavLink } from 'react-router-dom';
+import { NavLink, useLocation } from 'react-router-dom';
+import { motion } from 'framer-motion';
 import {
   ChevronLeft,
   ChevronRight,
@@ -53,6 +54,8 @@ export default function Sidebar({
   onCloseMobile,
   onLogout,
 }) {
+  const { pathname } = useLocation();
+
   return (
     <>
       {mobileOpen && (
@@ -106,14 +109,22 @@ export default function Sidebar({
               <div className="nav-group-list">
                 {group.items.map((item) => {
                   const Icon = item.icon;
+                  const isActive = pathname === item.to;
                   return (
                     <NavLink
                       key={item.to}
                       to={item.to}
                       onClick={onCloseMobile}
                       title={collapsed ? item.label : undefined}
-                      className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
+                      className={`sidebar-link ${isActive ? 'active' : ''}`}
                     >
+                      {isActive && (
+                        <motion.span
+                          layoutId="sidebar-active-indicator"
+                          className="sidebar-active-bg"
+                          transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                        />
+                      )}
                       <Icon size={18} strokeWidth={1.9} />
                       <span className="sidebar-link-label">{item.label}</span>
                     </NavLink>

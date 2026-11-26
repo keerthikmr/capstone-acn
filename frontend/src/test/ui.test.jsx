@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { ThemeProvider } from '../context/ThemeContext';
 import { ToastProvider, useToast } from '../context/ToastContext';
+import ThemeToggle from '../components/ui/ThemeToggle';
 import ToastContainer from '../components/ui/ToastContainer';
 import Modal from '../components/ui/Modal';
 import AgeEligibilityGauge from '../components/widgets/AgeEligibilityGauge';
@@ -144,11 +146,13 @@ describe('HealthDekho UI Overhaul Component & Flow Tests', () => {
 
   it('supports password visibility toggle and collapsible demo accounts on LoginPage', () => {
     render(
-      <ToastProvider>
-        <MemoryRouter>
-          <LoginPage />
-        </MemoryRouter>
-      </ToastProvider>
+      <ThemeProvider>
+        <ToastProvider>
+          <MemoryRouter>
+            <LoginPage />
+          </MemoryRouter>
+        </ToastProvider>
+      </ThemeProvider>
     );
 
     const passwordInput = screen.getByLabelText('Password');
@@ -159,6 +163,24 @@ describe('HealthDekho UI Overhaul Component & Flow Tests', () => {
     expect(screen.queryByText('Aarav Sharma')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Demo Sandbox Accounts/i }));
     expect(screen.getByText('Aarav Sharma')).toBeInTheDocument();
+  });
+
+  it('switches background and foreground themes via ThemeToggle and persists to localStorage', () => {
+    localStorage.removeItem('hd_theme');
+    render(
+      <ThemeProvider>
+        <ThemeToggle />
+      </ThemeProvider>
+    );
+
+    expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+    fireEvent.click(screen.getByRole('button', { name: /Dark/i }));
+    expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+    expect(localStorage.getItem('hd_theme')).toBe('dark');
+
+    fireEvent.click(screen.getByRole('button', { name: /Light/i }));
+    expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+    expect(localStorage.getItem('hd_theme')).toBe('light');
   });
 
   it('loads PolicyRegistrationPage and recalculates live custom quote', async () => {

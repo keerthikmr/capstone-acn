@@ -194,18 +194,12 @@ export default function PolicySearchPage() {
               </label>
               <select
                 id="search-page-size"
+                className="control-compact"
                 value={pageSize}
                 onChange={(e) => {
                   const nextSize = Number(e.target.value);
                   setPageSize(nextSize);
                   runSearch(0, nextSize);
-                }}
-                style={{
-                  padding: '0.35rem 0.6rem',
-                  borderRadius: '8px',
-                  border: '1px solid var(--border-subtle)',
-                  fontSize: '0.84rem',
-                  background: '#fff',
                 }}
               >
                 <option value={10}>10</option>

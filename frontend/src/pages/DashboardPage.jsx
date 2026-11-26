@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertTriangle,
   ArrowRight,
@@ -204,22 +205,16 @@ export default function DashboardPage() {
       </div>
 
       {isAdmin && (
-        <div
-          className="alert alert-info"
-          style={{
-            background: 'linear-gradient(135deg, #eef2ff 0%, #e0f2fe 100%)',
-            borderColor: 'var(--ai-border)',
-            color: '#1e1b4b',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-          }}
+        <motion.div
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="admin-banner"
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
             <ShieldCheck size={22} color="var(--ai-accent)" />
             <div>
               <strong>Operations Admin Workspace Active</strong>
-              <div style={{ fontSize: '0.84rem', color: '#312e81' }}>
+              <div className="admin-banner-sub">
                 Cross-customer search, installment payment processing, and claim adjudication shortcuts:
               </div>
             </div>
@@ -238,7 +233,7 @@ export default function DashboardPage() {
               <span>Claim Adjudication</span>
             </Link>
           </div>
-        </div>
+        </motion.div>
       )}
 
       {error && (
@@ -479,6 +474,13 @@ export default function DashboardPage() {
                 className={`segmented-btn ${policyViewMode === 'cards' ? 'active' : ''}`}
                 onClick={() => setPolicyViewMode('cards')}
               >
+                {policyViewMode === 'cards' && (
+                  <motion.span
+                    layoutId="dashboard-policy-view"
+                    className="segmented-active-pill"
+                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                  />
+                )}
                 <LayoutGrid size={14} />
                 <span>Cards</span>
               </button>
@@ -487,6 +489,13 @@ export default function DashboardPage() {
                 className={`segmented-btn ${policyViewMode === 'table' ? 'active' : ''}`}
                 onClick={() => setPolicyViewMode('table')}
               >
+                {policyViewMode === 'table' && (
+                  <motion.span
+                    layoutId="dashboard-policy-view"
+                    className="segmented-active-pill"
+                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                  />
+                )}
                 <List size={14} />
                 <span>Table</span>
               </button>
@@ -515,11 +524,21 @@ export default function DashboardPage() {
             }
           />
         ) : policyViewMode === 'cards' ? (
-          <div className="cards-grid">
-            {policies.map((policy) => {
-              const TypeIcon = getPolicyTypeIcon(policy.policyType);
-              return (
-                <article key={policy.policyId} className="policy-card">
+          <motion.div layout className="cards-grid">
+            <AnimatePresence>
+              {policies.map((policy) => {
+                const TypeIcon = getPolicyTypeIcon(policy.policyType);
+                return (
+                  <motion.article
+                    key={policy.policyId}
+                    layout
+                    initial={{ opacity: 0, scale: 0.97 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.96 }}
+                    whileHover={{ y: -2 }}
+                    transition={{ duration: 0.18 }}
+                    className="policy-card"
+                  >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
                       <span className="stat-icon" style={{ width: '38px', height: '38px' }}>
@@ -599,10 +618,11 @@ export default function DashboardPage() {
                       <span>Claim</span>
                     </button>
                   </div>
-                </article>
-              );
-            })}
-          </div>
+                  </motion.article>
+                );
+              })}
+            </AnimatePresence>
+          </motion.div>
         ) : (
           <div className="table-wrap">
             <table>
@@ -729,6 +749,13 @@ export default function DashboardPage() {
                 className={`segmented-btn ${productViewMode === 'cards' ? 'active' : ''}`}
                 onClick={() => setProductViewMode('cards')}
               >
+                {productViewMode === 'cards' && (
+                  <motion.span
+                    layoutId="dashboard-product-view"
+                    className="segmented-active-pill"
+                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                  />
+                )}
                 <LayoutGrid size={14} />
               </button>
               <button
@@ -736,6 +763,13 @@ export default function DashboardPage() {
                 className={`segmented-btn ${productViewMode === 'table' ? 'active' : ''}`}
                 onClick={() => setProductViewMode('table')}
               >
+                {productViewMode === 'table' && (
+                  <motion.span
+                    layoutId="dashboard-product-view"
+                    className="segmented-active-pill"
+                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                  />
+                )}
                 <List size={14} />
               </button>
             </div>
@@ -763,29 +797,18 @@ export default function DashboardPage() {
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', alignItems: 'center' }}>
               <input
                 type="text"
+                className="control-compact"
                 aria-label="Filter products by name or code"
                 placeholder="Search plan or code..."
                 value={productSearch}
                 onChange={(e) => setProductSearch(e.target.value)}
-                style={{
-                  padding: '0.4rem 0.7rem',
-                  borderRadius: '8px',
-                  border: '1px solid var(--border-subtle)',
-                  fontSize: '0.84rem',
-                  width: '175px',
-                }}
+                style={{ width: '175px' }}
               />
               <select
+                className="control-compact"
                 aria-label="Filter by premium frequency"
                 value={productFreqFilter}
                 onChange={(e) => setProductFreqFilter(e.target.value)}
-                style={{
-                  padding: '0.4rem 0.65rem',
-                  borderRadius: '8px',
-                  border: '1px solid var(--border-subtle)',
-                  fontSize: '0.84rem',
-                  background: '#fff',
-                }}
               >
                 <option value="ALL">All Frequencies</option>
                 <option value="YEARLY">Yearly</option>
@@ -795,18 +818,13 @@ export default function DashboardPage() {
               </select>
               <input
                 type="number"
+                className="control-compact"
                 aria-label="Maximum premium amount"
                 placeholder="Max premium ₹"
                 min="0"
                 value={maxPremiumFilter}
                 onChange={(e) => setMaxPremiumFilter(e.target.value)}
-                style={{
-                  padding: '0.4rem 0.65rem',
-                  borderRadius: '8px',
-                  border: '1px solid var(--border-subtle)',
-                  fontSize: '0.84rem',
-                  width: '135px',
-                }}
+                style={{ width: '135px' }}
               />
             </div>
           </div>
@@ -843,15 +861,25 @@ export default function DashboardPage() {
             }
           />
         ) : productViewMode === 'cards' ? (
-          <div className="cards-grid">
-            {filteredProducts.map((product) => {
-              const TypeIcon = getPolicyTypeIcon(product.policyType);
-              const ageOk =
-                selectedCustomerAge === null ||
-                (selectedCustomerAge >= product.minEntryAge && selectedCustomerAge <= product.maxEntryAge);
+          <motion.div layout className="cards-grid">
+            <AnimatePresence>
+              {filteredProducts.map((product) => {
+                const TypeIcon = getPolicyTypeIcon(product.policyType);
+                const ageOk =
+                  selectedCustomerAge === null ||
+                  (selectedCustomerAge >= product.minEntryAge && selectedCustomerAge <= product.maxEntryAge);
 
-              return (
-                <article key={product.productId} className="policy-card">
+                return (
+                  <motion.article
+                    key={product.productId}
+                    layout
+                    initial={{ opacity: 0, scale: 0.97 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.96 }}
+                    whileHover={{ y: -2 }}
+                    transition={{ duration: 0.18 }}
+                    className="policy-card"
+                  >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
                       <span className="stat-icon info" style={{ width: '36px', height: '36px' }}>
@@ -908,10 +936,11 @@ export default function DashboardPage() {
                       <ArrowRight size={14} />
                     </button>
                   </div>
-                </article>
-              );
-            })}
-          </div>
+                  </motion.article>
+                );
+              })}
+            </AnimatePresence>
+          </motion.div>
         ) : (
           <div className="table-wrap">
             <table>

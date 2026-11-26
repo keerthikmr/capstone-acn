@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from 'framer-motion';
 import { CalendarRange, CheckCircle2, Receipt, ShieldCheck, Sparkles } from 'lucide-react';
 import { formatCurrency, formatFrequency, formatTerm, monthsPerInstallment } from '../../utils/formatters';
 import StatusBadge from '../StatusBadge';
@@ -41,7 +42,7 @@ export default function PolicyCalculatorReceipt({
   const riderProgressWidth = Math.min(100, Math.round((riderPct / 30) * 100));
 
   return (
-    <aside className="card sticky-summary" aria-label="Live Policy Quote Summary">
+    <aside className="card sticky-summary" aria-label="Live Policy Quote Summary" aria-live="polite">
       <div className="card-header" style={{ marginBottom: '0.85rem' }}>
         <div>
           <h2 style={{ fontSize: '1.08rem' }}>
@@ -116,48 +117,42 @@ export default function PolicyCalculatorReceipt({
             </span>
           </div>
           <div className="progress-track" style={{ height: '7px' }}>
-            <div
+            <motion.div
+              initial={false}
+              animate={{ width: `${riderProgressWidth}%` }}
+              transition={{ type: 'spring', stiffness: 260, damping: 26 }}
               style={{
-                width: `${riderProgressWidth}%`,
                 background: riderPct >= 30 ? 'var(--warning)' : 'var(--brand-primary)',
-                transition: 'width 0.25s ease',
               }}
             />
           </div>
         </div>
       )}
 
-      <div
-        style={{
-          padding: '0.95rem 1rem',
-          borderRadius: '12px',
-          background: 'var(--brand-primary-soft)',
-          border: '1px solid rgba(13, 118, 110, 0.2)',
-          marginBottom: '1rem',
-        }}
-      >
+      <div className="quote-highlight-box">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
           <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--brand-primary-dark)' }}>
             Per Installment
           </span>
-          <span
-            className="tabular-nums"
-            style={{ fontSize: '1.35rem', fontWeight: 800, color: 'var(--brand-primary-dark)', fontFamily: 'var(--font-display)' }}
-          >
-            {formatCurrency(effectivePremiumAmount)}
-          </span>
+          <AnimatePresence mode="popLayout" initial={false}>
+            <motion.span
+              key={effectivePremiumAmount}
+              initial={{ opacity: 0.5, y: -4 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.18 }}
+              className="tabular-nums"
+              style={{
+                fontSize: '1.35rem',
+                fontWeight: 800,
+                color: 'var(--brand-primary-dark)',
+                fontFamily: 'var(--font-display)',
+              }}
+            >
+              {formatCurrency(effectivePremiumAmount)}
+            </motion.span>
+          </AnimatePresence>
         </div>
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'baseline',
-            marginTop: '0.45rem',
-            paddingTop: '0.45rem',
-            borderTop: '1px dashed rgba(13, 118, 110, 0.25)',
-            fontSize: '0.82rem',
-          }}
-        >
+        <div className="quote-highlight-divider">
           <span style={{ color: 'var(--brand-primary-dark)' }}>Total Payable ({installmentCount}x)</span>
           <strong className="tabular-nums" style={{ color: 'var(--brand-primary-dark)' }}>
             {formatCurrency(totalPremiumPayable)}

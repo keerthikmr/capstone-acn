@@ -1,3 +1,4 @@
+import { motion } from 'framer-motion';
 import { AlertTriangle, CheckCircle2, Sparkles } from 'lucide-react';
 
 export default function AgeEligibilityGauge({
@@ -21,7 +22,14 @@ export default function AgeEligibilityGauge({
   const markerPct = Math.max(2, Math.min(98, (age / maxScale) * 100));
 
   return (
-    <div className={`age-gauge ${valid ? 'valid' : 'invalid'}`} role="status">
+    <motion.div
+      layout
+      initial={{ opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.2 }}
+      className={`age-gauge ${valid ? 'valid' : 'invalid'}`}
+      role="status"
+    >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontWeight: 700, fontSize: '0.88rem' }}>
           {valid ? (
@@ -40,13 +48,17 @@ export default function AgeEligibilityGauge({
       </div>
 
       <div className="age-track" aria-hidden="true">
-        <div
+        <motion.div
           className="age-track-eligible"
-          style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
+          initial={false}
+          animate={{ left: `${leftPct}%`, width: `${widthPct}%` }}
+          transition={{ type: 'spring', stiffness: 280, damping: 28 }}
         />
-        <div
+        <motion.div
           className={`age-marker ${valid ? 'valid' : 'invalid'}`}
-          style={{ left: `${markerPct}%` }}
+          initial={false}
+          animate={{ left: `${markerPct}%` }}
+          transition={{ type: 'spring', stiffness: 320, damping: 24 }}
           title={`Customer age: ${age} yrs`}
         />
       </div>
@@ -67,7 +79,7 @@ export default function AgeEligibilityGauge({
       </div>
 
       {!valid && message && (
-        <p style={{ margin: '0.6rem 0 0', fontSize: '0.83rem', color: '#991b1b', fontWeight: 500 }}>
+        <p style={{ margin: '0.6rem 0 0', fontSize: '0.83rem', color: 'var(--alert-error-text)', fontWeight: 500 }}>
           {message}
         </p>
       )}
@@ -90,6 +102,6 @@ export default function AgeEligibilityGauge({
           ))}
         </div>
       )}
-    </div>
+    </motion.div>
   );
 }

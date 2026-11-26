@@ -18,6 +18,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { extractErrorMessage } from '../api/client';
 import AnimatedPage from '../components/ui/AnimatedPage';
+import ThemeToggle from '../components/ui/ThemeToggle';
 
 const DEMO_ACCOUNTS = [
   { label: 'Aarav Sharma', role: 'Customer', email: 'aarav.sharma@example.com' },
@@ -95,9 +96,12 @@ export default function LoginPage() {
               </div>
             </div>
 
-            <h1
+            <motion.h1
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.35 }}
               style={{
-                color: '#fff',
+                color: 'var(--brand-hero-text)',
                 fontSize: 'clamp(1.75rem, 3vw, 2.4rem)',
                 lineHeight: 1.18,
                 marginTop: '2.5rem',
@@ -106,50 +110,64 @@ export default function LoginPage() {
               }}
             >
               Clarity and confidence for every policy you hold.
-            </h1>
-            <p style={{ color: 'rgba(248, 250, 252, 0.82)', fontSize: '0.98rem', maxWidth: '46ch', margin: 0 }}>
+            </motion.h1>
+            <p style={{ color: 'var(--brand-hero-muted)', fontSize: '0.98rem', maxWidth: '46ch', margin: 0 }}>
               Manage family protection, customize IRDAI-aligned coverage, get Spring AI plan guidance, and track
               installments and claims in one unified portal.
             </p>
 
-            <div className="login-feature-list">
+            <motion.div
+              className="login-feature-list"
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.4, delay: 0.08 }}
+            >
               <div className="login-feature-card">
-                <Sparkles size={20} color="#5eead4" style={{ flexShrink: 0, marginTop: '0.15rem' }} />
+                <Sparkles size={20} color="var(--brand-hero-accent)" style={{ flexShrink: 0, marginTop: '0.15rem' }} />
                 <div>
                   <strong style={{ display: 'block', fontSize: '0.93rem' }}>AI-Guided Plan Discovery</strong>
-                  <span style={{ fontSize: '0.82rem', color: 'rgba(248, 250, 252, 0.76)' }}>
+                  <span style={{ fontSize: '0.82rem', color: 'var(--brand-hero-muted)' }}>
                     Age-verified recommendations grounded strictly in live active catalog plans.
                   </span>
                 </div>
               </div>
               <div className="login-feature-card">
-                <ShieldCheck size={20} color="#5eead4" style={{ flexShrink: 0, marginTop: '0.15rem' }} />
+                <ShieldCheck size={20} color="var(--brand-hero-accent)" style={{ flexShrink: 0, marginTop: '0.15rem' }} />
                 <div>
                   <strong style={{ display: 'block', fontSize: '0.93rem' }}>Live Plan Customizer &amp; Claims</strong>
-                  <span style={{ fontSize: '0.82rem', color: 'rgba(248, 250, 252, 0.76)' }}>
+                  <span style={{ fontSize: '0.82rem', color: 'var(--brand-hero-muted)' }}>
                     Tailor coverage tiers, tenures, and riders with real-time schedule &amp; claim compliance checks.
                   </span>
                 </div>
               </div>
               <div className="login-feature-card">
-                <CreditCard size={20} color="#5eead4" style={{ flexShrink: 0, marginTop: '0.15rem' }} />
+                <CreditCard size={20} color="var(--brand-hero-accent)" style={{ flexShrink: 0, marginTop: '0.15rem' }} />
                 <div>
                   <strong style={{ display: 'block', fontSize: '0.93rem' }}>Transparent Installment Ledger</strong>
-                  <span style={{ fontSize: '0.82rem', color: 'rgba(248, 250, 252, 0.76)' }}>
+                  <span style={{ fontSize: '0.82rem', color: 'var(--brand-hero-muted)' }}>
                     Pay partially or sequentially across cycles with clear grace-period and late-fee visibility.
                   </span>
                 </div>
               </div>
-            </div>
+            </motion.div>
           </div>
 
-          <div style={{ fontSize: '0.78rem', color: 'rgba(248, 250, 252, 0.65)', marginTop: '2rem' }}>
+          <div style={{ fontSize: '0.78rem', color: 'var(--brand-hero-subtle)', marginTop: '2rem' }}>
             Secured with stateless JWT authentication &amp; deterministic BigDecimal financial rules.
           </div>
         </section>
 
         <section className="login-form-pane">
-          <div className="login-card">
+          <div className="login-theme-corner">
+            <ThemeToggle />
+          </div>
+
+          <motion.div
+            className="login-card"
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.28 }}
+          >
             <div style={{ marginBottom: '1.5rem' }}>
               <h2 style={{ margin: '0 0 0.35rem', fontSize: '1.55rem' }}>Sign in to your account</h2>
               <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
@@ -272,7 +290,7 @@ export default function LoginPage() {
                 )}
               </AnimatePresence>
             </div>
-          </div>
+          </motion.div>
         </section>
       </div>
     </AnimatedPage>

@@ -1,3 +1,4 @@
+import { motion } from 'framer-motion';
 import { formatCurrency } from '../../utils/formatters';
 
 export default function PaymentProgressBar({ totalPayable = 0, totalPaid = 0, totalPenalty = 0 }) {
@@ -38,8 +39,20 @@ export default function PaymentProgressBar({ totalPayable = 0, totalPaid = 0, to
       </div>
 
       <div className="progress-track" role="progressbar" aria-valuenow={paidPct} aria-valuemin={0} aria-valuemax={100}>
-        <div className="progress-segment-paid" style={{ width: `${paidPct}%` }} />
-        {penaltyPct > 0 && <div className="progress-segment-penalty" style={{ width: `${penaltyPct}%` }} />}
+        <motion.div
+          className="progress-segment-paid"
+          initial={{ width: 0 }}
+          animate={{ width: `${paidPct}%` }}
+          transition={{ type: 'spring', stiffness: 220, damping: 28 }}
+        />
+        {penaltyPct > 0 && (
+          <motion.div
+            className="progress-segment-penalty"
+            initial={{ width: 0 }}
+            animate={{ width: `${penaltyPct}%` }}
+            transition={{ type: 'spring', stiffness: 220, damping: 28 }}
+          />
+        )}
       </div>
     </div>
   );
