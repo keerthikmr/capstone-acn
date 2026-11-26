@@ -20,6 +20,7 @@ import AnimatedPage from '../components/ui/AnimatedPage';
 import EmptyState from '../components/ui/EmptyState';
 import Modal from '../components/ui/Modal';
 import { SkeletonCardGrid, SkeletonTable } from '../components/ui/Skeleton';
+import Tooltip from '../components/ui/Tooltip';
 import StatusBadge from '../components/StatusBadge';
 import PaymentProgressBar from '../components/widgets/PaymentProgressBar';
 import { formatCurrency, formatTerm, getTodayLocalIso } from '../utils/formatters';
@@ -528,8 +529,8 @@ export default function PremiumPaymentPage() {
         <div>
           <h1>Premium Payment Management</h1>
           <p>
-            Select an owned policy or search by Policy Identifier to view the installment schedule, pay by total
-            amount or per installment (₹0.01 up to remaining balance), and track payment history.
+            Select an owned policy or look up a Policy Identifier to view due dates, grace periods, late-fee
+            breakdowns, and settle installments sequentially.
           </p>
         </div>
       </div>
@@ -562,8 +563,8 @@ export default function PremiumPaymentPage() {
 
         {ownedPolicies.length > 0 && (
           <div style={{ marginTop: '1rem', paddingTop: '0.9rem', borderTop: '1px solid var(--border-subtle)' }}>
-            <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '0.45rem' }}>
-              Quick-Pick From Your Account Policies:
+            <div style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.45rem' }}>
+              Quick-pick from your policies
             </div>
             <div className="filter-pill-row">
               {ownedPolicies.map((p) => (
@@ -573,7 +574,7 @@ export default function PremiumPaymentPage() {
                   className={`filter-pill ${policyDetails?.policyNumber === p.policyNumber ? 'active' : ''}`}
                   onClick={() => fetchPolicyDetails(p.policyNumber)}
                 >
-                  <code>{p.policyNumber}</code>
+                  <span className="id-code">{p.policyNumber}</span>
                   <span>· {p.policyName}</span>
                 </button>
               ))}
@@ -611,10 +612,12 @@ export default function PremiumPaymentPage() {
           <section className="card">
             <div className="card-header">
               <div>
-                <h2>Policy Overview — <code>{policyDetails.policyNumber}</code></h2>
-                <small style={{ color: 'var(--text-muted)' }}>
+                <h2>
+                  Policy Overview · <span className="id-code">{policyDetails.policyNumber}</span>
+                </h2>
+                <p className="section-subtitle">
                   {policyDetails.customerName} · {policyDetails.policyName} · {formatTerm(policyDetails.termMonths)}
-                </small>
+                </p>
               </div>
               <StatusBadge value={policyDetails.policyStatus} />
             </div>
@@ -629,8 +632,8 @@ export default function PremiumPaymentPage() {
 
             <div className="stats-grid" style={{ marginBottom: 0 }}>
               <div className="stat-card">
-                <div className="stat-label">Policy Dates</div>
-                <div style={{ fontSize: '0.9rem', marginTop: '0.2rem' }}>
+                <div className="stat-label">Coverage Term</div>
+                <div style={{ fontSize: '0.9rem', marginTop: '0.15rem' }} className="tabular-nums">
                   <div><strong>Start:</strong> {policyDetails.startDate}</div>
                   <div><strong>Maturity:</strong> {policyDetails.maturityDate}</div>
                 </div>
@@ -638,7 +641,7 @@ export default function PremiumPaymentPage() {
 
               <div className="stat-card">
                 <div className="stat-label">Total Premium Payable</div>
-                <div className="stat-value tabular-nums">{formatCurrency(policyDetails.totalPremiumPayable)}</div>
+                <div className="stat-value">{formatCurrency(policyDetails.totalPremiumPayable)}</div>
                 {Number(policyDetails.totalPenaltyAmount) > 0 && (
                   <small style={{ color: 'var(--danger)', fontWeight: 600 }}>
                     + {formatCurrency(policyDetails.totalPenaltyAmount)} late penalty
@@ -648,18 +651,18 @@ export default function PremiumPaymentPage() {
 
               <div className="stat-card">
                 <div className="stat-label">Total Premium Paid</div>
-                <div className="stat-value tabular-nums" style={{ color: 'var(--success)' }}>
+                <div className="stat-value" style={{ color: 'var(--success)' }}>
                   {formatCurrency(policyDetails.totalPremiumPaid)}
                 </div>
               </div>
 
               <div className="stat-card">
-                <div className="stat-label">Total Remaining Balance</div>
-                <div className="stat-value tabular-nums" style={{ color: 'var(--brand-primary-dark)' }}>
+                <div className="stat-label">Remaining Balance</div>
+                <div className="stat-value" style={{ color: 'var(--brand-primary-dark)' }}>
                   {formatCurrency(policyDetails.totalRemainingAmount)}
                 </div>
                 {maxPayableForDate > Number(policyDetails.totalRemainingAmount) && (
-                  <small style={{ color: 'var(--danger)', fontWeight: 600 }}>
+                  <small style={{ color: 'var(--danger)', fontWeight: 600 }} className="tabular-nums">
                     On {paymentDate}: {formatCurrency(maxPayableForDate)} (incl. 10% late fee)
                   </small>
                 )}
@@ -675,10 +678,21 @@ export default function PremiumPaymentPage() {
 
           <section className="card">
             <div className="card-header">
-              <h2>Premium Payment Schedule</h2>
+              <div>
+                <h2 style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
+                  <span>Installment Schedule &amp; Payment</span>
+                  <Tooltip
+                    label="Sequential payment rule"
+                    content="Installments are settled sequentially. You may pay any partial amount from ₹0.01 up to the outstanding balance, or enter a lump sum to auto-allocate across cycles."
+                  />
+                </h2>
+                <p className="section-subtitle">
+                  As of payment date <strong className="tabular-nums">{paymentDate}</strong>
+                </p>
+              </div>
               {maxPayableForDate > 0 && !isPolicyCancelled && (
                 <span className="badge badge-info tabular-nums">
-                  Max Payable ({paymentDate}): {formatCurrency(maxPayableForDate)}
+                  Max Payable: {formatCurrency(maxPayableForDate)}
                 </span>
               )}
             </div>
@@ -699,7 +713,7 @@ export default function PremiumPaymentPage() {
                   <strong>Past Grace Period Alert:</strong> {scheduleAlerts.pastGraceCount} installment(s) are past their
                   grace period for payment date <strong>{paymentDate}</strong> and incur a{' '}
                   <strong>10% late penalty</strong> (total penalty:{' '}
-                  <strong>{formatCurrency(scheduleAlerts.projectedPenaltyTotal)}</strong>).
+                  <strong className="tabular-nums">{formatCurrency(scheduleAlerts.projectedPenaltyTotal)}</strong>).
                 </div>
               </div>
             )}
@@ -757,7 +771,7 @@ export default function PremiumPaymentPage() {
                     </div>
                   </div>
                   {amountFirstError && (
-                    <div style={{ color: 'var(--danger)', fontSize: '0.84rem', marginTop: '0.5rem', fontWeight: 600 }}>
+                    <div className="field-error-text" style={{ marginTop: '0.45rem' }}>
                       {amountFirstError}
                     </div>
                   )}
@@ -767,31 +781,31 @@ export default function PremiumPaymentPage() {
                         Auto-Allocation:
                       </strong>
                       {amountFirstAllocation.breakdown.map((b) => (
-                        <span key={b.installmentId} className="badge badge-info">
+                        <span key={b.installmentId} className="badge badge-info tabular-nums">
                           #{b.installmentNumber}: {formatCurrency(b.applied)}{' '}
                           {b.residue > 0 ? `(${formatCurrency(b.residue)} left)` : '(Settled)'}
                         </span>
                       ))}
                     </div>
                   )}
-                  <small style={{ color: 'var(--text-muted)', display: 'block', marginTop: '0.45rem' }}>
+                  <small className="field-hint-text" style={{ display: 'block', marginTop: '0.45rem' }}>
                     Partial payments supported from ₹0.01 up to each installment&apos;s outstanding balance, or enter a
                     lump sum above.
                   </small>
                 </div>
               )}
 
-              <div className="table-wrap">
+              {/* Desktop Installments Table */}
+              <div className="table-wrap desktop-only-table">
                 <table>
                   <thead>
                     <tr>
                       <th>Select</th>
-                      <th>Installment #</th>
+                      <th>#</th>
                       <th>Period</th>
-                      <th>Due Date</th>
-                      <th>Grace End Date</th>
+                      <th>Due &amp; Grace Dates</th>
                       <th>Scheduled</th>
-                      <th>Penalty (10% Late)</th>
+                      <th>Late Fee (10%)</th>
                       <th>Paid</th>
                       <th>Outstanding</th>
                       <th>Status</th>
@@ -845,19 +859,16 @@ export default function PremiumPaymentPage() {
                               style={{ width: '17px', height: '17px', accentColor: 'var(--brand-primary)' }}
                             />
                           </td>
-                          <td><strong>#{inst.installmentNumber}</strong></td>
+                          <td className="tabular-nums"><strong>#{inst.installmentNumber}</strong></td>
                           <td>{inst.billingPeriod}</td>
-                          <td>
-                            <div>{inst.dueDate}</div>
+                          <td className="tabular-nums">
+                            <div>Due: <strong>{inst.dueDate}</strong></div>
+                            <div style={{ fontSize: '0.77rem', color: 'var(--text-muted)' }}>
+                              Grace: {inst.gracePeriodEndDate}
+                            </div>
                             {isInGracePeriod && (
-                              <small style={{ color: 'var(--warning)', fontWeight: 600 }}>Past due</small>
-                            )}
-                          </td>
-                          <td>
-                            <div>{inst.gracePeriodEndDate}</div>
-                            {isInGracePeriod && (
-                              <small style={{ color: 'var(--warning)', display: 'block' }}>
-                                Avoid 10% fee ({formatCurrency(potentialTenPercentPenalty)})
+                              <small style={{ color: 'var(--warning)', fontWeight: 600, display: 'block' }}>
+                                Avoid {formatCurrency(potentialTenPercentPenalty)} fee
                               </small>
                             )}
                             {isPastGrace && inst.eligibleForPayment && (
@@ -878,7 +889,7 @@ export default function PremiumPaymentPage() {
                             </span>
                             {projectedPenalty > 0 && (
                               <div style={{ fontSize: '0.73rem', color: 'var(--danger)' }}>
-                                +10% late fee ({paymentDate})
+                                +10% on {paymentDate}
                               </div>
                             )}
                           </td>
@@ -920,11 +931,14 @@ export default function PremiumPaymentPage() {
                                   value={isChecked ? selectedInstallments[inst.installmentId] : ''}
                                   placeholder={String(effectiveOutstanding)}
                                   onChange={(e) => updateInstallmentAmount(inst.installmentId, e.target.value)}
+                                  className="tabular-nums"
                                   style={{
-                                    width: '118px',
+                                    width: '115px',
                                     padding: '0.38rem 0.55rem',
                                     borderRadius: '8px',
-                                    border: '1px solid var(--border-subtle)',
+                                    border: '1px solid var(--border-strong)',
+                                    background: isChecked ? 'var(--input-bg)' : 'var(--surface-subtle)',
+                                    color: 'var(--text-primary)',
                                   }}
                                 />
                               )
@@ -941,51 +955,154 @@ export default function PremiumPaymentPage() {
                 </table>
               </div>
 
-              <div className="form-grid" style={{ marginTop: '1.25rem', alignItems: 'end' }}>
-                <div className="form-field">
-                  <label htmlFor="pay-method">Payment Method</label>
-                  <select
-                    id="pay-method"
-                    name="paymentMethod"
-                    disabled={isPolicyCancelled}
-                    value={paymentMethod}
-                    onChange={(e) => setPaymentMethod(e.target.value)}
-                  >
-                    {PAYMENT_METHODS.map((m) => (
-                      <option key={m.value} value={m.value}>
-                        {m.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+              {/* Mobile Installment Cards */}
+              <div className="mobile-only-cards">
+                {policyDetails.installments.map((inst) => {
+                  const isChecked = selectedInstallments[inst.installmentId] !== undefined;
+                  const selectionState = selectionStateById[inst.installmentId] || {
+                    canSelect: inst.eligibleForPayment,
+                    blockedBy: null,
+                  };
+                  const isCheckboxDisabled =
+                    isPolicyCancelled ||
+                    !inst.eligibleForPayment ||
+                    (!isChecked && !selectionState.canSelect);
+                  const {
+                    effectivePenalty,
+                    effectiveOutstanding,
+                    isInGracePeriod,
+                    isPastGrace,
+                  } = getProjectedInstallmentAmounts(inst, paymentDate);
 
-                <div className="form-field">
-                  <label htmlFor="pay-date">Payment Date</label>
-                  <input
-                    id="pay-date"
-                    name="paymentDate"
-                    type="date"
-                    disabled={isPolicyCancelled}
-                    value={paymentDate}
-                    onChange={(e) => handlePaymentDateChange(e.target.value)}
-                  />
-                </div>
+                  const cardMod = !inst.eligibleForPayment
+                    ? ''
+                    : isPastGrace
+                      ? 'past-grace'
+                      : isInGracePeriod
+                        ? 'in-grace'
+                        : '';
 
+                  return (
+                    <div key={inst.installmentId} className={`mobile-data-card ${cardMod}`}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', fontWeight: 700, cursor: isCheckboxDisabled ? 'default' : 'pointer' }}>
+                          <input
+                            type="checkbox"
+                            disabled={isCheckboxDisabled}
+                            checked={isChecked}
+                            onChange={() => toggleInstallment(inst)}
+                            style={{ width: '17px', height: '17px', accentColor: 'var(--brand-primary)' }}
+                          />
+                          <span className="tabular-nums">#{inst.installmentNumber} · {inst.billingPeriod}</span>
+                        </label>
+                        <StatusBadge
+                          value={isPastGrace && inst.eligibleForPayment ? 'OVERDUE' : inst.paymentStatus}
+                        />
+                      </div>
+
+                      <div className="mobile-data-grid tabular-nums">
+                        <div>
+                          <span style={{ color: 'var(--text-muted)', display: 'block' }}>Due / Grace</span>
+                          <strong>{inst.dueDate}</strong>
+                          <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>Grace: {inst.gracePeriodEndDate}</div>
+                        </div>
+                        <div>
+                          <span style={{ color: 'var(--text-muted)', display: 'block' }}>Outstanding</span>
+                          <strong>{formatCurrency(effectiveOutstanding)}</strong>
+                          {effectivePenalty > 0 && (
+                            <div style={{ fontSize: '0.73rem', color: 'var(--danger)' }}>
+                              Incl. {formatCurrency(effectivePenalty)} penalty
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      {inst.eligibleForPayment && !isPolicyCancelled && (
+                        <div>
+                          {selectionState.blockedBy !== null && !isChecked ? (
+                            <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+                              <Lock size={13} /> Pay #{selectionState.blockedBy} first
+                            </span>
+                          ) : (
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="0.01"
+                              max={effectiveOutstanding}
+                              disabled={!isChecked}
+                              value={isChecked ? selectedInstallments[inst.installmentId] : ''}
+                              placeholder={`Pay up to ${formatCurrency(effectiveOutstanding)}`}
+                              onChange={(e) => updateInstallmentAmount(inst.installmentId, e.target.value)}
+                              className="control-compact tabular-nums"
+                              style={{ width: '100%' }}
+                            />
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              <hr className="surface-divider" />
+
+              {/* Payment Channel & Date Footer */}
+              <div style={{ display: 'grid', gap: '1rem' }}>
                 <div>
-                  <button
-                    type="submit"
-                    className="btn btn-primary btn-lg"
-                    style={{ width: '100%' }}
-                    disabled={
-                      isPolicyCancelled ||
-                      submitting ||
-                      Boolean(amountFirstError) ||
-                      Object.keys(selectedInstallments).length === 0
-                    }
-                  >
-                    <CreditCard size={17} />
-                    <span>{`Proceed to Pay (${formatCurrency(selectedTotal)})`}</span>
-                  </button>
+                  <label style={{ fontSize: 'var(--text-meta)', fontWeight: 600, display: 'block', marginBottom: '0.45rem' }}>
+                    Payment Channel
+                  </label>
+                  <div className="channel-grid">
+                    {PAYMENT_METHODS.map((m) => {
+                      const Icon = m.icon;
+                      return (
+                        <button
+                          key={m.value}
+                          type="button"
+                          disabled={isPolicyCancelled}
+                          className={`option-card ${paymentMethod === m.value ? 'selected' : ''}`}
+                          onClick={() => setPaymentMethod(m.value)}
+                        >
+                          <span className="option-card-title" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                            <Icon size={15} color="var(--brand-primary)" />
+                            <span>{m.label}</span>
+                          </span>
+                          <span className="option-card-sub">{m.desc}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="form-grid" style={{ alignItems: 'end' }}>
+                  <div className="form-field">
+                    <label htmlFor="pay-date">Effective Payment Date</label>
+                    <input
+                      id="pay-date"
+                      name="paymentDate"
+                      type="date"
+                      disabled={isPolicyCancelled}
+                      value={paymentDate}
+                      onChange={(e) => handlePaymentDateChange(e.target.value)}
+                    />
+                  </div>
+
+                  <div>
+                    <button
+                      type="submit"
+                      className="btn btn-primary btn-lg"
+                      style={{ width: '100%' }}
+                      disabled={
+                        isPolicyCancelled ||
+                        submitting ||
+                        Boolean(amountFirstError) ||
+                        Object.keys(selectedInstallments).length === 0
+                      }
+                    >
+                      <CreditCard size={17} />
+                      <span>{`Proceed to Pay (${formatCurrency(selectedTotal)})`}</span>
+                    </button>
+                  </div>
                 </div>
               </div>
             </form>
@@ -1011,19 +1128,19 @@ export default function PremiumPaymentPage() {
                   <thead>
                     <tr>
                       <th>Transaction Reference</th>
-                      <th>Installment #</th>
+                      <th>Installment</th>
                       <th>Payment Date</th>
                       <th>Amount Paid</th>
                       <th>Penalty Assessed</th>
-                      <th>Method</th>
+                      <th>Channel</th>
                     </tr>
                   </thead>
                   <tbody>
                     {policyDetails.paymentHistory.map((tx) => (
                       <tr key={tx.paymentId}>
-                        <td><code><strong>{tx.transactionReference}</strong></code></td>
-                        <td>#{tx.installmentNumber}</td>
-                        <td>{tx.paymentDate}</td>
+                        <td><span className="id-code">{tx.transactionReference}</span></td>
+                        <td className="tabular-nums">#{tx.installmentNumber}</td>
+                        <td className="tabular-nums">{tx.paymentDate}</td>
                         <td className="tabular-nums"><strong>{formatCurrency(tx.amountPaid)}</strong></td>
                         <td className="tabular-nums">{formatCurrency(tx.penaltyAmount)}</td>
                         <td><span className="badge badge-neutral">{tx.paymentMethod.replace(/_/g, ' ')}</span></td>
@@ -1045,7 +1162,7 @@ export default function PremiumPaymentPage() {
         size="lg"
         title="HealthDekho Payment Checkout"
         subtitle="Verify payment method, installment breakdown, and confirm to post transaction."
-        headerBadge={<span className="badge badge-info">SIMULATED GATEWAY</span>}
+        headerBadge={<span className="badge badge-info">Simulated Gateway</span>}
         footer={
           <>
             <button
@@ -1072,18 +1189,18 @@ export default function PremiumPaymentPage() {
           <div style={{ display: 'grid', gap: '1rem' }}>
             <div className="sub-panel">
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '0.5rem', fontSize: '0.86rem' }}>
-                <div><strong>Policy:</strong> <code>{policyDetails.policyNumber}</code></div>
+                <div><strong>Policy:</strong> <span className="id-code">{policyDetails.policyNumber}</span></div>
                 <div><strong>Holder:</strong> {policyDetails.customerName}</div>
-                <div><strong>Payment Date:</strong> {paymentDate}</div>
-                <div><strong>Selected Method:</strong> {paymentMethod.replace(/_/g, ' ')}</div>
+                <div><strong>Payment Date:</strong> <span className="tabular-nums">{paymentDate}</span></div>
+                <div><strong>Selected Channel:</strong> {paymentMethod.replace(/_/g, ' ')}</div>
               </div>
             </div>
 
             <div>
               <div style={{ fontSize: '0.82rem', fontWeight: 700, marginBottom: '0.45rem' }}>
-                Choose Payment Channel
+                Payment Channel
               </div>
-              <div className="option-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))' }}>
+              <div className="channel-grid">
                 {PAYMENT_METHODS.map((m) => {
                   const Icon = m.icon;
                   return (
@@ -1117,7 +1234,7 @@ export default function PremiumPaymentPage() {
                 <tbody>
                   {pendingItems.map((item) => (
                     <tr key={item.installmentId}>
-                      <td>#{item.installmentNumber}</td>
+                      <td className="tabular-nums">#{item.installmentNumber}</td>
                       <td>{item.billingPeriod}</td>
                       <td className="tabular-nums">
                         <strong>{formatCurrency(item.amount)}</strong>
@@ -1127,7 +1244,7 @@ export default function PremiumPaymentPage() {
                           </div>
                         )}
                       </td>
-                      <td>
+                      <td className="tabular-nums">
                         {item.remainingAfterPayment > 0 ? (
                           <span style={{ color: 'var(--warning)', fontWeight: 600 }}>
                             {formatCurrency(item.remainingAfterPayment)} remaining
@@ -1149,6 +1266,7 @@ export default function PremiumPaymentPage() {
                 alignItems: 'center',
                 padding: '0.9rem 1.1rem',
                 background: 'var(--brand-primary-soft)',
+                border: '1px solid var(--brand-primary-border)',
                 borderRadius: '10px',
               }}
             >
@@ -1190,7 +1308,7 @@ export default function PremiumPaymentPage() {
             <div className="policy-card-meta-grid">
               <div>
                 <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>Policy</span>
-                <code><strong>{receiptData.policyNumber}</strong></code>
+                <span className="id-code">{receiptData.policyNumber}</span>
               </div>
               <div>
                 <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>Policyholder</span>
@@ -1198,7 +1316,7 @@ export default function PremiumPaymentPage() {
               </div>
               <div>
                 <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>Payment Date</span>
-                <strong>{receiptData.paymentDate}</strong>
+                <strong className="tabular-nums">{receiptData.paymentDate}</strong>
               </div>
               <div>
                 <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>Total Paid</span>
@@ -1222,8 +1340,8 @@ export default function PremiumPaymentPage() {
                   <tbody>
                     {receiptData.transactions.map((tx) => (
                       <tr key={tx.paymentId || tx.transactionReference}>
-                        <td><code><strong>{tx.transactionReference}</strong></code></td>
-                        <td>#{tx.installmentNumber}</td>
+                        <td><span className="id-code">{tx.transactionReference}</span></td>
+                        <td className="tabular-nums">#{tx.installmentNumber}</td>
                         <td className="tabular-nums">{formatCurrency(tx.amountPaid)}</td>
                         <td>{tx.paymentMethod?.replace(/_/g, ' ')}</td>
                       </tr>

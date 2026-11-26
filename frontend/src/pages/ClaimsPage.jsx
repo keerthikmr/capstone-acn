@@ -19,6 +19,7 @@ import apiClient, { extractErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import AnimatedPage from '../components/ui/AnimatedPage';
+import ConfirmDialog from '../components/ui/ConfirmDialog';
 import EmptyState from '../components/ui/EmptyState';
 import Modal from '../components/ui/Modal';
 import { SkeletonTable } from '../components/ui/Skeleton';
@@ -54,6 +55,7 @@ export default function ClaimsPage() {
   const [docVerifiedInput, setDocVerifiedInput] = useState(false);
   const [decisionStatus, setDecisionStatus] = useState('APPROVED');
   const [decisionReasons, setDecisionReasons] = useState('');
+  const [confirmDecisionOpen, setConfirmDecisionOpen] = useState(false);
 
   const [loadingList, setLoadingList] = useState(true);
   const [submittingClaim, setSubmittingClaim] = useState(false);
@@ -255,8 +257,7 @@ export default function ClaimsPage() {
     }
   };
 
-  const handleRecordDecision = async (e) => {
-    e.preventDefault();
+  const executeRecordDecision = async () => {
     if (!selectedClaim) return;
     setProcessingAction(true);
     try {
@@ -267,6 +268,7 @@ export default function ClaimsPage() {
           decisionReasons: decisionReasons.trim(),
         }
       );
+      setConfirmDecisionOpen(false);
       syncSelectedClaim(res.data);
       toast.success(
         `Recorded decision ${res.data.claimStatus.replace(/_/g, ' ')} for ${res.data.claimNumber}.`,
@@ -277,6 +279,16 @@ export default function ClaimsPage() {
       toast.error(extractErrorMessage(err, 'Unable to record claim decision.'));
     } finally {
       setProcessingAction(false);
+    }
+  };
+
+  const handleDecisionFormSubmit = (e) => {
+    e.preventDefault();
+    if (!selectedClaim) return;
+    if (decisionStatus === 'APPROVED' || decisionStatus === 'REJECTED') {
+      setConfirmDecisionOpen(true);
+    } else {
+      executeRecordDecision();
     }
   };
 
@@ -293,10 +305,10 @@ export default function ClaimsPage() {
     <AnimatedPage>
       <div className="page-header">
         <div>
-          <h1>AI-Assisted Claim Assessment &amp; Approval</h1>
+          <h1>Claims &amp; Compliance Adjudication</h1>
           <p>
-            Submit insurance claims, inspect deterministic compliance gates alongside Spring AI tool-calling
-            assessments, and manage controlled approvals.
+            Submit claims, review authoritative compliance gates alongside Spring AI advisory assessments, and manage
+            controlled approvals.
           </p>
         </div>
         <div className="actions-row" style={{ marginTop: 0 }}>
@@ -337,9 +349,9 @@ export default function ClaimsPage() {
               <FileCheck2 size={19} color="var(--brand-primary)" />
               <span>Claims Registry</span>
             </h2>
-            <small style={{ color: 'var(--text-muted)' }}>
+            <p className="section-subtitle">
               {claimsPage ? `${claimsPage.totalElements} claim(s) matching filter` : 'Loading registry...'}
-            </small>
+            </p>
           </div>
 
           <div className="filter-pill-row">
@@ -370,7 +382,7 @@ export default function ClaimsPage() {
             e.preventDefault();
             loadClaims(0);
           }}
-          style={{ marginBottom: '1rem' }}
+          style={{ marginBottom: '1.1rem' }}
         >
           <div className="form-grid" style={{ alignItems: 'end' }}>
             <div className="form-field">
@@ -438,17 +450,17 @@ export default function ClaimsPage() {
           />
         ) : (
           <>
-            <div className="table-wrap">
+            <div className="table-wrap desktop-only-table">
               <table>
                 <thead>
                   <tr>
-                    <th>Claim Identifier</th>
-                    <th>Policy Identifier</th>
+                    <th>Claim</th>
+                    <th>Policy</th>
                     <th>Customer</th>
                     <th>Claim Date</th>
-                    <th>Claim Amount</th>
+                    <th>Amount</th>
                     <th>Documents</th>
-                    <th>Claim Status</th>
+                    <th>Status</th>
                     <th>Action</th>
                   </tr>
                 </thead>
@@ -458,16 +470,16 @@ export default function ClaimsPage() {
                       key={row.claimId}
                       className={selectedClaim?.claimNumber === row.claimNumber ? 'row-active-highlight' : ''}
                     >
-                      <td><code><strong>{row.claimNumber}</strong></code></td>
+                      <td><span className="id-code">{row.claimNumber}</span></td>
                       <td>
-                        <code>{row.policyNumber}</code>
-                        <div style={{ fontSize: '0.77rem', color: 'var(--text-muted)' }}>{row.policyName}</div>
+                        <span className="id-code">{row.policyNumber}</span>
+                        <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>{row.policyName}</div>
                       </td>
                       <td>
-                        <div>{row.customerName}</div>
-                        <small style={{ color: 'var(--text-muted)' }}>ID: {row.customerId}</small>
+                        <div><strong>{row.customerName}</strong></div>
+                        <small className="tabular-nums" style={{ color: 'var(--text-muted)' }}>ID: {row.customerId}</small>
                       </td>
-                      <td>{row.claimDate}</td>
+                      <td className="tabular-nums">{row.claimDate}</td>
                       <td className="tabular-nums"><strong>{formatCurrency(row.claimAmount)}</strong></td>
                       <td>
                         <div style={{ display: 'flex', gap: '0.3rem', flexWrap: 'wrap' }}>
@@ -492,9 +504,44 @@ export default function ClaimsPage() {
               </table>
             </div>
 
+            <div className="mobile-only-cards">
+              {claimsPage.content.map((row) => (
+                <div key={row.claimId} className="mobile-data-card">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem' }}>
+                    <div>
+                      <span className="id-code">{row.claimNumber}</span>
+                      <div style={{ fontWeight: 700 }}>{row.policyName}</div>
+                    </div>
+                    <StatusBadge value={row.claimStatus} />
+                  </div>
+                  <div className="mobile-data-grid tabular-nums">
+                    <div>
+                      <span style={{ color: 'var(--text-muted)', display: 'block' }}>Amount</span>
+                      <strong>{formatCurrency(row.claimAmount)}</strong>
+                    </div>
+                    <div>
+                      <span style={{ color: 'var(--text-muted)', display: 'block' }}>Date</span>
+                      <strong>{row.claimDate}</strong>
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+                    <StatusBadge value={row.documentVerified ? 'VERIFIED' : 'UNVERIFIED'} />
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => loadClaimDetail(row.claimNumber)}
+                    >
+                      <Eye size={14} />
+                      <span>Inspect</span>
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
             {claimsPage.totalElements > 0 && (
               <div className="pagination-bar">
-                <span>
+                <span className="tabular-nums">
                   Page {page + 1} of {Math.max(claimsPage.totalPages, 1)}
                 </span>
                 <div className="actions-row" style={{ marginTop: 0 }}>
@@ -634,13 +681,13 @@ export default function ClaimsPage() {
                 onChange={(e) => setClaimAmount(e.target.value)}
               />
               {selectedOwnedPolicy && (
-                <small style={{ color: 'var(--text-muted)' }}>
+                <small className="field-hint-text tabular-nums">
                   Sum Insured: {formatCurrency(selectedOwnedPolicy.sumInsured)} ({selectedOwnedPolicy.startDate} to{' '}
                   {selectedOwnedPolicy.maturityDate})
                 </small>
               )}
               {amountExceedsSumInsured && (
-                <small style={{ color: 'var(--danger)', fontWeight: 600 }}>
+                <small className="field-error-text">
                   Exceeds sum insured — deterministic approval gates will block approval.
                 </small>
               )}
@@ -668,7 +715,7 @@ export default function ClaimsPage() {
                 />
                 <span>Supporting Documents Available</span>
               </label>
-              <small style={{ color: 'var(--text-muted)' }}>
+              <small className="field-hint-text">
                 Document availability and operations verification status are tracked for adjudication.
               </small>
             </div>
@@ -716,8 +763,8 @@ export default function ClaimsPage() {
               <div className="policy-card-meta-grid">
                 <div>
                   <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>Claim Date</span>
-                  <strong>{selectedClaim.claimDate}</strong>
-                  <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                  <strong className="tabular-nums">{selectedClaim.claimDate}</strong>
+                  <div className="tabular-nums" style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
                     Coverage: {selectedClaim.policyStartDate} → {selectedClaim.policyMaturityDate}
                   </div>
                 </div>
@@ -726,7 +773,7 @@ export default function ClaimsPage() {
                   <strong className="tabular-nums" style={{ fontSize: '1.05rem' }}>
                     {formatCurrency(selectedClaim.claimAmount)}
                   </strong>
-                  <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                  <div className="tabular-nums" style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
                     Sum Insured: {formatCurrency(selectedClaim.sumInsured)} ({claimSumRatio}%)
                   </div>
                 </div>
@@ -746,8 +793,8 @@ export default function ClaimsPage() {
               </div>
 
               <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.76rem', marginBottom: '0.3rem' }}>
-                  <span style={{ fontWeight: 700, color: 'var(--text-secondary)' }}>Sum Insured Utilization</span>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', marginBottom: '0.3rem' }}>
+                  <span style={{ fontWeight: 600, color: 'var(--text-secondary)' }}>Sum Insured Utilization</span>
                   <span className="tabular-nums" style={{ fontWeight: 700 }}>{claimSumRatio}%</span>
                 </div>
                 <div className="progress-track" style={{ height: '8px' }}>
@@ -772,11 +819,15 @@ export default function ClaimsPage() {
                 </p>
               </div>
 
-              <div className="sub-panel">
-                <h3 style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                  <ShieldCheck size={17} color="var(--brand-primary)" />
-                  <span>Deterministic Business Validations (Authoritative)</span>
-                </h3>
+              {/* Authoritative Deterministic Business Rules */}
+              <div className="panel-deterministic">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.7rem', gap: '0.5rem', flexWrap: 'wrap' }}>
+                  <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.96rem' }}>
+                    <ShieldCheck size={17} color="var(--brand-primary)" />
+                    <span>Deterministic Business Validations</span>
+                  </h3>
+                  <span className="badge badge-neutral">Authoritative Gate</span>
+                </div>
                 {latestAssessment ? (
                   <>
                     <div className="compliance-list">
@@ -801,7 +852,7 @@ export default function ClaimsPage() {
                         <StatusBadge value={latestAssessment.deterministicEligible ? 'APPROVED' : 'REJECTED'} />
                       </div>
                     </div>
-                    <p style={{ marginTop: '0.75rem', marginBottom: 0, fontSize: '0.83rem', color: 'var(--text-secondary)' }}>
+                    <p style={{ marginTop: '0.75rem', marginBottom: 0, fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
                       <strong>Rule Summary:</strong> {latestAssessment.validationReasons}
                     </p>
                   </>
@@ -810,9 +861,10 @@ export default function ClaimsPage() {
                 )}
               </div>
 
-              <div className="sub-panel">
+              {/* Spring AI Advisory Summary */}
+              <div className="panel-ai-advisory">
                 <div className="card-header" style={{ marginBottom: '0.55rem' }}>
-                  <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                  <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.96rem' }}>
                     <Bot size={17} color="var(--ai-accent)" />
                     <span>Spring AI Advisory Summary</span>
                   </h3>
@@ -825,13 +877,15 @@ export default function ClaimsPage() {
                 </div>
                 {latestAssessment ? (
                   <>
-                    <p style={{ marginTop: 0, fontSize: '0.88rem' }}>{latestAssessment.aiSummary}</p>
-                    <small style={{ color: 'var(--text-muted)', display: 'block' }}>
-                      Model: <code>{latestAssessment.modelName}</code> ({latestAssessment.modelVersion} /{' '}
+                    <p style={{ marginTop: 0, fontSize: '0.88rem', color: 'var(--text-primary)' }}>
+                      {latestAssessment.aiSummary}
+                    </p>
+                    <small style={{ color: 'var(--text-secondary)', display: 'block' }}>
+                      Model: <span className="id-code">{latestAssessment.modelName}</span> ({latestAssessment.modelVersion} /{' '}
                       {latestAssessment.promptVersion})
                     </small>
-                    <div className="alert alert-info" style={{ marginTop: '0.65rem', marginBottom: 0, fontSize: '0.8rem' }}>
-                      AI summaries are strictly advisory and never override deterministic approval rules.
+                    <div style={{ marginTop: '0.6rem', fontSize: '0.8rem', color: 'var(--ai-accent)', fontWeight: 600 }}>
+                      Advisory only: AI summaries never override deterministic business-rule approval gates.
                     </div>
                   </>
                 ) : (
@@ -886,7 +940,7 @@ export default function ClaimsPage() {
                     </div>
                   </form>
 
-                  <form className="sub-panel" onSubmit={handleRecordDecision}>
+                  <form className="sub-panel" onSubmit={handleDecisionFormSubmit}>
                     <h3>Operations: Final Claim Decision</h3>
                     {!approvalAllowed && (
                       <div className="alert alert-error" style={{ fontSize: '0.82rem' }}>
@@ -957,8 +1011,8 @@ export default function ClaimsPage() {
                           <tr key={d.decisionId}>
                             <td><StatusBadge value={d.finalStatus} /></td>
                             <td>{d.decisionReasons}</td>
-                            <td><code>{d.processingUserId}</code></td>
-                            <td>{new Date(d.decisionTimestamp).toLocaleString()}</td>
+                            <td><span className="id-code">{d.processingUserId}</span></td>
+                            <td className="tabular-nums">{new Date(d.decisionTimestamp).toLocaleString()}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -970,6 +1024,18 @@ export default function ClaimsPage() {
           )
         )}
       </SlideOverDrawer>
+
+      {/* Confirmation Dialog for Final Claim Decisions */}
+      <ConfirmDialog
+        open={confirmDecisionOpen}
+        onClose={() => setConfirmDecisionOpen(false)}
+        onConfirm={executeRecordDecision}
+        title={`Confirm Claim ${decisionStatus === 'APPROVED' ? 'Approval' : 'Rejection'}`}
+        message={`Record ${decisionStatus} decision for claim ${selectedClaim?.claimNumber || ''} (${formatCurrency(selectedClaim?.claimAmount || 0)})? This action updates the claim audit log.`}
+        confirmLabel={`Confirm ${decisionStatus === 'APPROVED' ? 'Approval' : 'Rejection'}`}
+        variant={decisionStatus === 'REJECTED' ? 'danger' : 'warning'}
+        loading={processingAction}
+      />
     </AnimatedPage>
   );
 }

@@ -39,7 +39,11 @@ export default function AppShell({ children }) {
         onLogout={handleLogout}
       />
       <div className="app-main-wrap">
-        <Topbar user={user} onOpenMobileMenu={() => setMobileOpen(true)} />
+        <Topbar
+          user={user}
+          onOpenMobileMenu={() => setMobileOpen(true)}
+          onLogout={handleLogout}
+        />
         <main id="main-workspace" className="main-content">
           {children}
         </main>

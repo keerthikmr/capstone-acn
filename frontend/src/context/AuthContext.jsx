@@ -56,15 +56,25 @@ export function AuthProvider({ children }) {
     };
   }, [token]);
 
-  const login = async (email, password) => {
-    const response = await apiClient.post('/auth/login', { email, password });
-    const { token: jwt, customer } = response.data;
+  const persistAuthSession = (jwt, customer) => {
     localStorage.setItem('hd_token', jwt);
     localStorage.setItem('hd_user', JSON.stringify(customer));
     setSessionExpiredNotice(false);
     setToken(jwt);
     setUser(customer);
     return customer;
+  };
+
+  const login = async (email, password) => {
+    const response = await apiClient.post('/auth/login', { email, password });
+    const { token: jwt, customer } = response.data;
+    return persistAuthSession(jwt, customer);
+  };
+
+  const signup = async (payload) => {
+    const response = await apiClient.post('/auth/signup', payload);
+    const { token: jwt, customer } = response.data;
+    return persistAuthSession(jwt, customer);
   };
 
   const logout = () => {
@@ -105,6 +115,7 @@ export function AuthProvider({ children }) {
         sessionExpiredNotice,
         clearSessionExpiredNotice,
         login,
+        signup,
         logout,
         updateSelfSession,
       }}

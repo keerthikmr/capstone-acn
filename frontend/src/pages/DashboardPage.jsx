@@ -14,6 +14,7 @@ import {
   Landmark,
   LayoutGrid,
   List,
+  PieChart,
   Search,
   Shield,
   ShieldCheck,
@@ -23,11 +24,14 @@ import {
 import apiClient, { extractErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import AnimatedCounter from '../components/ui/AnimatedCounter';
 import AnimatedPage from '../components/ui/AnimatedPage';
 import EmptyState from '../components/ui/EmptyState';
+import SegmentedControl from '../components/ui/SegmentedControl';
 import { SkeletonCardGrid, SkeletonTable } from '../components/ui/Skeleton';
 import StatusBadge from '../components/StatusBadge';
 import PolicyDetailModal from '../components/widgets/PolicyDetailModal';
+import PortfolioMixChart from '../components/widgets/PortfolioMixChart';
 import {
   calculateAgeFromDob,
   formatCurrency,
@@ -53,6 +57,7 @@ export default function DashboardPage() {
 
   const [policies, setPolicies] = useState([]);
   const [timeline, setTimeline] = useState(null);
+  const [claimsSummary, setClaimsSummary] = useState({ total: 0, pending: 0, approved: 0 });
   const [timelineFilter, setTimelineFilter] = useState('ALL');
   const [availableProducts, setAvailableProducts] = useState([]);
 
@@ -74,16 +79,31 @@ export default function DashboardPage() {
       setLoading(true);
       setError('');
       try {
-        const [policiesRes, timelineRes, productsRes] = await Promise.all([
+        const [policiesRes, timelineRes, productsRes, claimsRes] = await Promise.allSettled([
           apiClient.get('/dashboard/policies'),
           apiClient.get('/dashboard/timeline'),
           apiClient.get('/products/available'),
+          apiClient.get('/claims', { params: { page: 0, size: 50 } }),
         ]);
         if (!active) return;
 
-        setPolicies(policiesRes.data);
-        setTimeline(timelineRes.data);
-        setAvailableProducts(productsRes.data);
+        if (policiesRes.status === 'rejected') throw policiesRes.reason;
+        if (timelineRes.status === 'rejected') throw timelineRes.reason;
+        if (productsRes.status === 'rejected') throw productsRes.reason;
+
+        setPolicies(policiesRes.value.data || []);
+        setTimeline(timelineRes.value.data || null);
+        setAvailableProducts(productsRes.value.data || []);
+
+        if (claimsRes.status === 'fulfilled' && claimsRes.value.data) {
+          const items = claimsRes.value.data.content || [];
+          const total = claimsRes.value.data.totalElements ?? items.length;
+          const pending = items.filter((c) =>
+            ['PENDING_REVIEW', 'PENDING_DOCUMENTS'].includes(c.claimStatus)
+          ).length;
+          const approved = items.filter((c) => c.claimStatus === 'APPROVED').length;
+          setClaimsSummary({ total, pending, approved });
+        }
       } catch (err) {
         if (active) {
           const msg = extractErrorMessage(err, 'Unable to load dashboard data.');
@@ -107,13 +127,25 @@ export default function DashboardPage() {
     [user?.dateOfBirth]
   );
 
-  const totalCoverage = useMemo(
-    () =>
-      policies
-        .filter((p) => p.status !== 'CANCELLED')
-        .reduce((sum, p) => sum + Number(p.sumInsured || 0), 0),
+  const activePolicies = useMemo(
+    () => policies.filter((p) => p.status !== 'CANCELLED'),
     [policies]
   );
+
+  const totalCoverage = useMemo(
+    () => activePolicies.reduce((sum, p) => sum + Number(p.sumInsured || 0), 0),
+    [activePolicies]
+  );
+
+  const totalScheduledCommitment = useMemo(
+    () => activePolicies.reduce((sum, p) => sum + Number(p.totalPremiumPayable || 0), 0),
+    [activePolicies]
+  );
+
+  const nextMaturityPolicy = useMemo(() => {
+    const dated = activePolicies.filter((p) => p.maturityDate).sort((a, b) => a.maturityDate.localeCompare(b.maturityDate));
+    return dated[0] || null;
+  }, [activePolicies]);
 
   const filteredTimelineItems = useMemo(
     () =>
@@ -139,6 +171,10 @@ export default function DashboardPage() {
   }, [availableProducts, productTypeFilter, productFreqFilter, maxPremiumFilter, productSearch]);
 
   const isAdmin = user?.role === 'ADMIN';
+  const urgentAmount = Number(timeline?.totalUrgentOutstanding || 0);
+  const urgentAlertCount = timeline
+    ? timeline.pastGraceCount + timeline.inGraceCount + timeline.upcomingDueCount
+    : 0;
 
   return (
     <AnimatedPage>
@@ -146,7 +182,7 @@ export default function DashboardPage() {
         <div>
           <h1>Welcome back, {user?.fullName}</h1>
           <p>
-            Review your active policies, monitor payment timelines, and discover eligible HealthDekho coverage plans.
+            Monitor active coverage, upcoming installment obligations, claim status, and eligible plans.
           </p>
         </div>
         <div className="actions-row" style={{ marginTop: 0 }}>
@@ -163,23 +199,23 @@ export default function DashboardPage() {
 
       {isAdmin && (
         <motion.div
-          initial={{ opacity: 0, y: 6 }}
+          initial={{ opacity: 0, y: 4 }}
           animate={{ opacity: 1, y: 0 }}
           className="admin-banner"
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-            <ShieldCheck size={22} color="var(--ai-accent)" />
+            <ShieldCheck size={21} color="var(--brand-primary)" />
             <div>
-              <strong>Operations Admin Workspace Active</strong>
+              <strong style={{ fontSize: '0.92rem' }}>Operations Admin Workspace</strong>
               <div className="admin-banner-sub">
-                Cross-customer search and installment payment processing shortcuts:
+                Direct shortcuts for cross-customer policy search, installment processing, and claims adjudication.
               </div>
             </div>
           </div>
           <div className="actions-row" style={{ marginTop: 0 }}>
             <Link to="/search" className="btn btn-secondary btn-sm">
               <Search size={14} />
-              <span>All Policy Search</span>
+              <span>Policy Search</span>
             </Link>
             <Link to="/payments" className="btn btn-secondary btn-sm">
               <CreditCard size={14} />
@@ -200,195 +236,258 @@ export default function DashboardPage() {
         </div>
       )}
 
+      {/* Executive KPI Ribbon */}
       {loading ? (
-        <SkeletonCardGrid count={3} />
+        <SkeletonCardGrid count={4} />
       ) : (
         <div className="stats-grid">
-          <div className="stat-card">
-            <div className="stat-card-top">
-              <span className="stat-label">Registered Policies</span>
-              <span className="stat-icon">
-                <Shield size={18} />
-              </span>
-            </div>
-            <div className="stat-value tabular-nums">{policies.length}</div>
-            <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-              {policies.filter((p) => p.status === 'ACTIVE').length} active contracts
-            </span>
-          </div>
-
-          <div className="stat-card">
+          <motion.div
+            className="stat-card"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.2, delay: 0 }}
+          >
             <div className="stat-card-top">
               <span className="stat-label">Total Sum Insured</span>
               <span className="stat-icon success">
-                <Wallet size={18} />
+                <Wallet size={17} />
               </span>
             </div>
-            <div className="stat-value tabular-nums">{formatCurrency(totalCoverage)}</div>
-            <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-              Across non-cancelled policies
+            <div className="stat-value">
+              <AnimatedCounter value={totalCoverage} formatter={formatCurrency} />
+            </div>
+            <span className="stat-meta">
+              Across {activePolicies.length} active {activePolicies.length === 1 ? 'policy' : 'policies'}
             </span>
-          </div>
+          </motion.div>
 
-          <div className="stat-card">
+          <motion.div
+            className="stat-card"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.2, delay: 0.04 }}
+          >
+            <div className="stat-card-top">
+              <span className="stat-label">Portfolio Commitment</span>
+              <span className="stat-icon">
+                <Shield size={17} />
+              </span>
+            </div>
+            <div className="stat-value">
+              <AnimatedCounter value={totalScheduledCommitment} formatter={formatCurrency} />
+            </div>
+            <span className="stat-meta">
+              {nextMaturityPolicy
+                ? `Next maturity: ${nextMaturityPolicy.maturityDate}`
+                : `${policies.length} registered contract(s)`}
+            </span>
+          </motion.div>
+
+          <motion.div
+            className="stat-card"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.2, delay: 0.08 }}
+          >
             <div className="stat-card-top">
               <span className="stat-label">
-                {timeline && Number(timeline.totalUrgentOutstanding) > 0
-                  ? 'Urgent Due Balance'
-                  : 'Available Plans'}
+                {urgentAmount > 0 ? 'Urgent Due Balance' : 'Installment Status'}
               </span>
-              <span className={`stat-icon ${timeline && Number(timeline.totalUrgentOutstanding) > 0 ? 'warning' : 'ai'}`}>
-                {timeline && Number(timeline.totalUrgentOutstanding) > 0 ? (
-                  <CalendarClock size={18} />
-                ) : (
-                  <Sparkles size={18} />
-                )}
+              <span className={`stat-icon ${urgentAmount > 0 ? 'warning' : 'success'}`}>
+                <CalendarClock size={17} />
               </span>
             </div>
-            <div className="stat-value tabular-nums">
-              {timeline && Number(timeline.totalUrgentOutstanding) > 0
-                ? formatCurrency(timeline.totalUrgentOutstanding)
-                : availableProducts.length}
+            <div className="stat-value" style={{ color: urgentAmount > 0 ? 'var(--warning)' : 'var(--success)' }}>
+              {urgentAmount > 0 ? (
+                <AnimatedCounter value={urgentAmount} formatter={formatCurrency} />
+              ) : (
+                'Up to Date'
+              )}
             </div>
-            <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-              {timeline && Number(timeline.totalUrgentOutstanding) > 0
-                ? `${timeline.pastGraceCount + timeline.inGraceCount + timeline.upcomingDueCount} upcoming/overdue item(s)`
-                : 'Eligible unregistered products'}
+            <span className="stat-meta">
+              {urgentAmount > 0
+                ? `${urgentAlertCount} upcoming or overdue installment(s)`
+                : 'No urgent overdue or grace-window payments'}
             </span>
-          </div>
+          </motion.div>
+
+          <motion.div
+            className="stat-card"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.2, delay: 0.12 }}
+          >
+            <div className="stat-card-top">
+              <span className="stat-label">Claims Overview</span>
+              <span className="stat-icon ai">
+                <FileCheck2 size={17} />
+              </span>
+            </div>
+            <div className="stat-value">
+              <AnimatedCounter value={claimsSummary.total} />
+            </div>
+            <span className="stat-meta">
+              {claimsSummary.pending} pending · {claimsSummary.approved} approved{' '}
+              <Link to="/claims" style={{ fontWeight: 600, marginLeft: '0.25rem' }}>
+                Open
+              </Link>
+            </span>
+          </motion.div>
         </div>
       )}
 
-      {!loading && timeline && (
-        <section className="card">
-          <div className="card-header">
-            <div>
-              <h2>
-                <CalendarClock size={19} color="var(--brand-primary)" />
-                <span>Policy &amp; Payment Alerts &amp; Timeline</span>
-              </h2>
-              <small style={{ color: 'var(--text-muted)' }}>
-                Upcoming dues (next 30 days), active grace-period deadlines, maturity notices, and past-grace 10%
-                late-penalty alerts as of {timeline.asOfDate}.
-              </small>
+      {/* Portfolio Mix + Urgent Timeline Split */}
+      {!loading && (
+        <div className="dashboard-split-grid">
+          <section className="card">
+            <div className="card-header">
+              <div>
+                <h2>
+                  <PieChart size={18} color="var(--brand-primary)" />
+                  <span>Coverage Composition</span>
+                </h2>
+                <p className="section-subtitle">
+                  Sum insured distribution across your active insurance categories.
+                </p>
+              </div>
+              {activePolicies.length > 0 && (
+                <span className="badge badge-neutral">{activePolicies.length} Active</span>
+              )}
             </div>
-            <div className="filter-pill-row">
-              <button
-                type="button"
-                className={`filter-pill ${timelineFilter === 'ALL' ? 'active' : ''}`}
-                onClick={() => setTimelineFilter('ALL')}
-              >
-                All ({timeline.items.length})
-              </button>
-              <button
-                type="button"
-                className={`filter-pill ${timelineFilter === 'PAST_GRACE' ? 'active' : ''}`}
-                onClick={() => setTimelineFilter('PAST_GRACE')}
-              >
-                Past Grace / 10% Penalty ({timeline.pastGraceCount})
-              </button>
-              <button
-                type="button"
-                className={`filter-pill ${timelineFilter === 'IN_GRACE' ? 'active' : ''}`}
-                onClick={() => setTimelineFilter('IN_GRACE')}
-              >
-                In Grace Period ({timeline.inGraceCount})
-              </button>
-              <button
-                type="button"
-                className={`filter-pill ${timelineFilter === 'UPCOMING_DUE' ? 'active' : ''}`}
-                onClick={() => setTimelineFilter('UPCOMING_DUE')}
-              >
-                Upcoming Due ({timeline.upcomingDueCount})
-              </button>
-              <button
-                type="button"
-                className={`filter-pill ${timelineFilter === 'MATURITY_SOON' ? 'active' : ''}`}
-                onClick={() => setTimelineFilter('MATURITY_SOON')}
-              >
-                Maturity Soon ({timeline.maturitySoonCount})
-              </button>
-            </div>
-          </div>
 
-          {filteredTimelineItems.length === 0 ? (
-            <EmptyState
-              compact
-              icon={CalendarClock}
-              title={
-                timeline.items.length === 0
-                  ? 'All caught up!'
-                  : 'No timeline alerts match this filter'
-              }
-              description={
-                timeline.items.length === 0
-                  ? 'No urgent payment deadlines, grace-period warnings, or policy maturity alerts right now.'
-                  : 'Select another timeline filter above to view other alerts.'
-              }
-            />
-          ) : (
-            <div className="timeline-list">
-              {filteredTimelineItems.map((item) => {
-                const variantClass =
-                  item.severity === 'DANGER'
-                    ? 'danger'
-                    : item.severity === 'WARNING'
-                      ? 'warning'
-                      : 'info';
-                return (
-                  <div key={item.id} className={`timeline-item ${variantClass}`}>
-                    <div style={{ flex: 1, minWidth: '220px' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                        <strong>{item.title}</strong>
-                        <StatusBadge value={item.stage} />
-                        {typeof item.daysDelta === 'number' && (
-                          <span className="badge badge-neutral">
-                            {item.daysDelta < 0
-                              ? `${Math.abs(item.daysDelta)}d overdue`
-                              : item.daysDelta === 0
-                                ? 'Due today'
-                                : `In ${item.daysDelta}d`}
-                          </span>
-                        )}
-                      </div>
-                      <div style={{ fontSize: '0.88rem', marginTop: '0.25rem' }}>
-                        <code style={{ fontWeight: 700 }}>{item.policyNumber}</code> ({item.policyName})
-                      </div>
-                      <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: '0.15rem' }}>
-                        {item.detail}
-                      </div>
-                    </div>
+            {activePolicies.length === 0 ? (
+              <EmptyState
+                compact
+                icon={PieChart}
+                title="No active coverage to chart"
+                description="Register a policy to visualize your Term, Health, and Savings coverage mix."
+                action={
+                  <Link to="/register-policy" className="btn btn-primary btn-sm">
+                    Register Policy
+                  </Link>
+                }
+              />
+            ) : (
+              <div style={{ marginTop: '0.25rem' }}>
+                <PortfolioMixChart policies={policies} />
+              </div>
+            )}
+          </section>
 
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
-                      <div style={{ textAlign: 'right' }}>
-                        <div className="tabular-nums" style={{ fontWeight: 800, fontSize: '1.02rem' }}>
-                          {formatCurrency(item.amountDue)}
+          {timeline && (
+            <section className="card">
+              <div className="card-header">
+                <div>
+                  <h2>
+                    <CalendarClock size={18} color="var(--brand-primary)" />
+                    <span>Payment &amp; Maturity Timeline</span>
+                  </h2>
+                  <p className="section-subtitle">
+                    As of {timeline.asOfDate} · 30-day lookahead &amp; grace-window notices
+                  </p>
+                </div>
+              </div>
+
+              <div className="filter-pill-row" style={{ marginBottom: '0.9rem' }}>
+                {[
+                  { id: 'ALL', label: `All (${timeline.items.length})` },
+                  { id: 'PAST_GRACE', label: `Past Grace (${timeline.pastGraceCount})` },
+                  { id: 'IN_GRACE', label: `In Grace (${timeline.inGraceCount})` },
+                  { id: 'UPCOMING_DUE', label: `Upcoming (${timeline.upcomingDueCount})` },
+                  { id: 'MATURITY_SOON', label: `Maturity (${timeline.maturitySoonCount})` },
+                ].map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    className={`filter-pill ${timelineFilter === tab.id ? 'active' : ''}`}
+                    onClick={() => setTimelineFilter(tab.id)}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+
+              {filteredTimelineItems.length === 0 ? (
+                <EmptyState
+                  compact
+                  icon={CalendarClock}
+                  title={
+                    timeline.items.length === 0
+                      ? 'All caught up!'
+                      : 'No alerts in this stage'
+                  }
+                  description={
+                    timeline.items.length === 0
+                      ? 'No urgent payment deadlines, grace-period warnings, or maturity notices right now.'
+                      : 'Select another stage filter above to inspect other timeline items.'
+                  }
+                />
+              ) : (
+                <div className="timeline-list" style={{ maxHeight: '340px', overflowY: 'auto', paddingRight: '0.15rem' }}>
+                  {filteredTimelineItems.map((item) => {
+                    const variantClass =
+                      item.severity === 'DANGER'
+                        ? 'danger'
+                        : item.severity === 'WARNING'
+                          ? 'warning'
+                          : 'info';
+                    return (
+                      <div key={item.id} className={`timeline-item ${variantClass}`}>
+                        <div style={{ flex: 1, minWidth: '185px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                            <strong style={{ fontSize: '0.9rem' }}>{item.title}</strong>
+                            <StatusBadge value={item.stage} />
+                            {typeof item.daysDelta === 'number' && (
+                              <span className="badge badge-neutral tabular-nums">
+                                {item.daysDelta < 0
+                                  ? `${Math.abs(item.daysDelta)}d overdue`
+                                  : item.daysDelta === 0
+                                    ? 'Due today'
+                                    : `In ${item.daysDelta}d`}
+                              </span>
+                            )}
+                          </div>
+                          <div style={{ fontSize: '0.84rem', marginTop: '0.2rem' }}>
+                            <span className="id-code">{item.policyNumber}</span> · {item.policyName}
+                          </div>
+                          <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: '0.1rem' }}>
+                            {item.detail}
+                          </div>
                         </div>
-                        {Number(item.penaltyAmount) > 0 && (
-                          <small style={{ color: 'var(--danger)', fontWeight: 600 }}>
-                            Incl. {formatCurrency(item.penaltyAmount)} (10% fee)
-                          </small>
-                        )}
+
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                          <div style={{ textAlign: 'right' }}>
+                            <div className="tabular-nums" style={{ fontWeight: 700, fontSize: '0.96rem' }}>
+                              {formatCurrency(item.amountDue)}
+                            </div>
+                            {Number(item.penaltyAmount) > 0 && (
+                              <div style={{ fontSize: '0.74rem', color: 'var(--danger)', fontWeight: 600 }}>
+                                +{formatCurrency(item.penaltyAmount)} fee
+                              </div>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            className={`btn btn-sm ${item.category === 'PAYMENT' ? 'btn-primary' : 'btn-secondary'}`}
+                            onClick={() =>
+                              navigate(`/payments?policyNumber=${encodeURIComponent(item.policyNumber)}`)
+                            }
+                          >
+                            <span>{item.category === 'PAYMENT' ? 'Pay' : 'View'}</span>
+                            <ArrowRight size={14} />
+                          </button>
+                        </div>
                       </div>
-                      <button
-                        type="button"
-                        className={`btn btn-sm ${item.category === 'PAYMENT' ? 'btn-primary' : 'btn-secondary'}`}
-                        onClick={() =>
-                          navigate(`/payments?policyNumber=${encodeURIComponent(item.policyNumber)}`)
-                        }
-                      >
-                        <span>{item.category === 'PAYMENT' ? 'Pay Now' : 'View Policy'}</span>
-                        <ArrowRight size={14} />
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
           )}
-        </section>
+        </div>
       )}
 
+      {/* Registered Policies Section */}
       <section className="card">
         <div className="card-header">
           <div>
@@ -396,40 +495,21 @@ export default function DashboardPage() {
               <ShieldCheck size={19} color="var(--brand-primary)" />
               <span>My Registered Insurance Policies</span>
             </h2>
+            <p className="section-subtitle">
+              Inspect contract details, settle installments, or file claims directly from any policy.
+            </p>
           </div>
           {policies.length > 0 && (
-            <div className="segmented-control" role="group" aria-label="Policies view mode">
-              <button
-                type="button"
-                className={`segmented-btn ${policyViewMode === 'cards' ? 'active' : ''}`}
-                onClick={() => setPolicyViewMode('cards')}
-              >
-                {policyViewMode === 'cards' && (
-                  <motion.span
-                    layoutId="dashboard-policy-view"
-                    className="segmented-active-pill"
-                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                  />
-                )}
-                <LayoutGrid size={14} />
-                <span>Cards</span>
-              </button>
-              <button
-                type="button"
-                className={`segmented-btn ${policyViewMode === 'table' ? 'active' : ''}`}
-                onClick={() => setPolicyViewMode('table')}
-              >
-                {policyViewMode === 'table' && (
-                  <motion.span
-                    layoutId="dashboard-policy-view"
-                    className="segmented-active-pill"
-                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                  />
-                )}
-                <List size={14} />
-                <span>Table</span>
-              </button>
-            </div>
+            <SegmentedControl
+              options={[
+                { value: 'cards', label: 'Cards', icon: LayoutGrid },
+                { value: 'table', label: 'Table', icon: List },
+              ]}
+              value={policyViewMode}
+              onChange={setPolicyViewMode}
+              layoutId="dashboard-policy-view"
+              ariaLabel="Policies view mode"
+            />
           )}
         </div>
 
@@ -462,24 +542,24 @@ export default function DashboardPage() {
                   <motion.article
                     key={policy.policyId}
                     layout
-                    initial={{ opacity: 0, scale: 0.97 }}
+                    initial={{ opacity: 0, scale: 0.98 }}
                     animate={{ opacity: 1, scale: 1 }}
-                    exit={{ opacity: 0, scale: 0.96 }}
+                    exit={{ opacity: 0, scale: 0.97 }}
                     whileHover={{ y: -2 }}
-                    transition={{ duration: 0.18 }}
-                    className="policy-card"
+                    transition={{ duration: 0.16 }}
+                    className={`policy-card type-${policy.policyType}`}
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-                        <span className="stat-icon" style={{ width: '38px', height: '38px' }}>
-                          <TypeIcon size={18} />
+                        <span className="stat-icon" style={{ width: '36px', height: '36px' }}>
+                          <TypeIcon size={17} />
                         </span>
                         <div>
-                          <code style={{ fontWeight: 700, color: 'var(--brand-primary-dark)' }}>
+                          <span className="id-code" style={{ color: 'var(--brand-primary-dark)' }}>
                             {policy.policyNumber}
-                          </code>
+                          </span>
                           <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                            Holder: {policy.customerName}
+                            {policy.customerName}
                           </div>
                         </div>
                       </div>
@@ -492,26 +572,26 @@ export default function DashboardPage() {
 
                     <div className="policy-card-meta-grid">
                       <div>
-                        <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.73rem' }}>Sum Insured</span>
+                        <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>Sum Insured</span>
                         <strong className="tabular-nums">{formatCurrency(policy.sumInsured)}</strong>
                       </div>
                       <div>
-                        <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.73rem' }}>Premium</span>
+                        <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>Premium</span>
                         <strong className="tabular-nums">
                           {formatCurrency(policy.premiumAmount)} / {formatFrequency(policy.premiumFrequency)}
                         </strong>
                       </div>
                       <div>
-                        <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.73rem' }}>Term</span>
+                        <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>Term</span>
                         <strong>{formatTerm(policy.termMonths)}</strong>
                       </div>
                       <div>
-                        <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.73rem' }}>Maturity</span>
-                        <strong>{policy.maturityDate}</strong>
+                        <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>Maturity</span>
+                        <strong className="tabular-nums">{policy.maturityDate}</strong>
                       </div>
                     </div>
 
-                    <div className="actions-row" style={{ marginTop: 'auto', paddingTop: '0.25rem' }}>
+                    <div className="actions-row" style={{ marginTop: 'auto', paddingTop: '0.2rem' }}>
                       <button
                         type="button"
                         className="btn btn-secondary btn-sm"
@@ -553,34 +633,35 @@ export default function DashboardPage() {
                 <tr>
                   <th>Policy Identifier</th>
                   <th>Policy Name</th>
-                  <th>Policy Type</th>
-                  <th>Policy Term</th>
-                  <th>Start Date</th>
-                  <th>Maturity Date</th>
-                  <th>Premium Frequency</th>
-                  <th>Premium Amount</th>
+                  <th>Type</th>
+                  <th>Term &amp; Mode</th>
+                  <th>Coverage Dates</th>
+                  <th>Premium</th>
                   <th>Sum Insured</th>
-                  <th>Policy Status</th>
-                  <th>Action</th>
+                  <th>Status</th>
+                  <th>Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {policies.map((policy) => (
                   <tr key={policy.policyId}>
                     <td>
-                      <code><strong>{policy.policyNumber}</strong></code>
+                      <span className="id-code">{policy.policyNumber}</span>
                     </td>
-                    <td>{policy.policyName}</td>
+                    <td><strong>{policy.policyName}</strong></td>
                     <td><StatusBadge value={policy.policyType} /></td>
-                    <td>{formatTerm(policy.termMonths)}</td>
-                    <td>{policy.startDate}</td>
-                    <td>{policy.maturityDate}</td>
-                    <td>{formatFrequency(policy.premiumFrequency)}</td>
-                    <td className="tabular-nums">{formatCurrency(policy.premiumAmount)}</td>
-                    <td className="tabular-nums">{formatCurrency(policy.sumInsured)}</td>
+                    <td>
+                      <div>{formatTerm(policy.termMonths)}</div>
+                      <small style={{ color: 'var(--text-muted)' }}>{formatFrequency(policy.premiumFrequency)}</small>
+                    </td>
+                    <td className="tabular-nums">
+                      {policy.startDate} → {policy.maturityDate}
+                    </td>
+                    <td className="tabular-nums"><strong>{formatCurrency(policy.premiumAmount)}</strong></td>
+                    <td className="tabular-nums"><strong>{formatCurrency(policy.sumInsured)}</strong></td>
                     <td><StatusBadge value={policy.status} /></td>
                     <td>
-                      <div className="actions-row" style={{ marginTop: 0, gap: '0.4rem' }}>
+                      <div className="actions-row" style={{ marginTop: 0, gap: '0.35rem' }}>
                         <button
                           type="button"
                           className="btn btn-secondary btn-sm"
@@ -590,12 +671,12 @@ export default function DashboardPage() {
                         </button>
                         <button
                           type="button"
-                          className="btn btn-secondary btn-sm"
+                          className="btn btn-primary btn-sm"
                           onClick={() =>
                             navigate(`/payments?policyNumber=${encodeURIComponent(policy.policyNumber)}`)
                           }
                         >
-                          Manage Payments
+                          Payments
                         </button>
                         <button
                           type="button"
@@ -604,7 +685,7 @@ export default function DashboardPage() {
                             navigate(`/claims?policyNumber=${encodeURIComponent(policy.policyNumber)}`)
                           }
                         >
-                          File Claim
+                          Claim
                         </button>
                       </div>
                     </td>
@@ -616,6 +697,7 @@ export default function DashboardPage() {
         )}
       </section>
 
+      {/* Available Insurance Products Catalog */}
       <section className="card">
         <div className="card-header">
           <div>
@@ -623,47 +705,27 @@ export default function DashboardPage() {
               <Sparkles size={19} color="var(--brand-primary)" />
               <span>Available Insurance Products</span>
             </h2>
-            <small style={{ color: 'var(--text-muted)' }}>
-              Active plans you have not registered for, with live entry-age eligibility indicators.
-            </small>
+            <p className="section-subtitle">
+              Active catalog plans you have not registered for, with live entry-age eligibility indicators.
+            </p>
           </div>
 
-          <div className="segmented-control" role="group" aria-label="Products view mode">
-            <button
-              type="button"
-              className={`segmented-btn ${productViewMode === 'cards' ? 'active' : ''}`}
-              onClick={() => setProductViewMode('cards')}
-            >
-              {productViewMode === 'cards' && (
-                <motion.span
-                  layoutId="dashboard-product-view"
-                  className="segmented-active-pill"
-                  transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                />
-              )}
-              <LayoutGrid size={14} />
-            </button>
-            <button
-              type="button"
-              className={`segmented-btn ${productViewMode === 'table' ? 'active' : ''}`}
-              onClick={() => setProductViewMode('table')}
-            >
-              {productViewMode === 'table' && (
-                <motion.span
-                  layoutId="dashboard-product-view"
-                  className="segmented-active-pill"
-                  transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                />
-              )}
-              <List size={14} />
-            </button>
-          </div>
+          <SegmentedControl
+            options={[
+              { value: 'cards', label: 'Cards', icon: LayoutGrid },
+              { value: 'table', label: 'Table', icon: List },
+            ]}
+            value={productViewMode}
+            onChange={setProductViewMode}
+            layoutId="dashboard-product-view"
+            ariaLabel="Products view mode"
+          />
         </div>
 
         <div className="sub-panel" style={{ marginBottom: '1.1rem' }}>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'center', justifyContent: 'space-between' }}>
             <div className="filter-pill-row">
-              <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+              <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-secondary)', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
                 <Filter size={13} /> Category:
               </span>
               {['ALL', 'TERM', 'HEALTH', 'SAVINGS'].map((type) => (
@@ -678,7 +740,7 @@ export default function DashboardPage() {
               ))}
             </div>
 
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', alignItems: 'center' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.55rem', alignItems: 'center' }}>
               <input
                 type="text"
                 className="control-compact"
@@ -757,20 +819,22 @@ export default function DashboardPage() {
                   <motion.article
                     key={product.productId}
                     layout
-                    initial={{ opacity: 0, scale: 0.97 }}
+                    initial={{ opacity: 0, scale: 0.98 }}
                     animate={{ opacity: 1, scale: 1 }}
-                    exit={{ opacity: 0, scale: 0.96 }}
+                    exit={{ opacity: 0, scale: 0.97 }}
                     whileHover={{ y: -2 }}
-                    transition={{ duration: 0.18 }}
-                    className="policy-card"
+                    transition={{ duration: 0.16 }}
+                    className={`policy-card type-${product.policyType}`}
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
                         <span className="stat-icon info" style={{ width: '36px', height: '36px' }}>
-                          <TypeIcon size={18} />
+                          <TypeIcon size={17} />
                         </span>
                         <div>
-                          <code>{product.productCode}</code>
+                          <span className="id-code" style={{ color: 'var(--text-muted)' }}>
+                            {product.productCode}
+                          </span>
                           <div style={{ fontWeight: 700, fontSize: '1rem', color: 'var(--text-primary)' }}>
                             {product.policyName}
                           </div>
@@ -781,22 +845,22 @@ export default function DashboardPage() {
 
                     <div className="policy-card-meta-grid">
                       <div>
-                        <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.73rem' }}>Sum Insured</span>
+                        <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>Sum Insured</span>
                         <strong className="tabular-nums">{formatCurrency(product.sumInsured)}</strong>
                       </div>
                       <div>
-                        <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.73rem' }}>Base Premium</span>
+                        <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>Base Premium</span>
                         <strong className="tabular-nums">
                           {formatCurrency(product.premiumAmount)} / {formatFrequency(product.premiumFrequency)}
                         </strong>
                       </div>
                       <div>
-                        <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.73rem' }}>Term</span>
+                        <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>Term</span>
                         <strong>{formatTerm(product.termMonths)}</strong>
                       </div>
                       <div>
-                        <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.73rem' }}>Entry Age</span>
-                        <strong>{product.minEntryAge}–{product.maxEntryAge} yrs</strong>
+                        <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>Entry Age</span>
+                        <strong className="tabular-nums">{product.minEntryAge}–{product.maxEntryAge} yrs</strong>
                       </div>
                     </div>
 
@@ -828,11 +892,10 @@ export default function DashboardPage() {
                 <tr>
                   <th>Product Code</th>
                   <th>Policy Name</th>
-                  <th>Policy Type</th>
-                  <th>Policy Term</th>
+                  <th>Type</th>
+                  <th>Term</th>
                   <th>Sum Insured</th>
-                  <th>Premium Frequency</th>
-                  <th>Premium Amount</th>
+                  <th>Premium</th>
                   <th>Entry Age</th>
                   <th>Action</th>
                 </tr>
@@ -840,14 +903,15 @@ export default function DashboardPage() {
               <tbody>
                 {filteredProducts.map((product) => (
                   <tr key={product.productId}>
-                    <td><code>{product.productCode}</code></td>
+                    <td><span className="id-code">{product.productCode}</span></td>
                     <td><strong>{product.policyName}</strong></td>
                     <td><StatusBadge value={product.policyType} /></td>
                     <td>{formatTerm(product.termMonths)}</td>
-                    <td className="tabular-nums">{formatCurrency(product.sumInsured)}</td>
-                    <td>{formatFrequency(product.premiumFrequency)}</td>
-                    <td className="tabular-nums">{formatCurrency(product.premiumAmount)}</td>
-                    <td>{product.minEntryAge}–{product.maxEntryAge} yrs</td>
+                    <td className="tabular-nums"><strong>{formatCurrency(product.sumInsured)}</strong></td>
+                    <td className="tabular-nums">
+                      {formatCurrency(product.premiumAmount)} / {formatFrequency(product.premiumFrequency)}
+                    </td>
+                    <td className="tabular-nums">{product.minEntryAge}–{product.maxEntryAge} yrs</td>
                     <td>
                       <button
                         type="button"

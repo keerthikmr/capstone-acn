@@ -1,13 +1,13 @@
 import { NavLink, useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
-  ChevronLeft,
-  ChevronRight,
   CreditCard,
   FileCheck2,
   FilePlus2,
   LayoutDashboard,
   LogOut,
+  PanelLeftClose,
+  PanelLeftOpen,
   Search,
   Sparkles,
   X,
@@ -15,13 +15,13 @@ import {
 
 const NAV_GROUPS = [
   {
-    label: 'Overview',
+    label: 'Workspace',
     items: [{ to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard }],
   },
   {
     label: 'Coverage & Advisory',
     items: [
-      { to: '/recommendations', label: 'AI Advisor', icon: Sparkles },
+      { to: '/recommendations', label: 'AI Policy Advisor', icon: Sparkles },
       { to: '/register-policy', label: 'Register Policy', icon: FilePlus2 },
     ],
   },
@@ -35,7 +35,7 @@ const NAV_GROUPS = [
   },
 ];
 
-function getInitials(name) {
+export function getInitials(name) {
   if (!name) return 'HD';
   return name
     .split(/\s+/)
@@ -73,7 +73,7 @@ export default function Sidebar({
             {(!collapsed || mobileOpen) && (
               <span className="brand-text">
                 <span className="brand-name">HealthDekho</span>
-                <span className="brand-tagline">Insurance Portal</span>
+                <span className="brand-tagline">Insurance IMS</span>
               </span>
             )}
           </NavLink>
@@ -85,7 +85,7 @@ export default function Sidebar({
             aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           >
-            {collapsed ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
+            {collapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
           </button>
 
           {mobileOpen && (
@@ -138,19 +138,8 @@ export default function Sidebar({
             <div className="sidebar-user-card">
               <div className="avatar-circle">{getInitials(user.fullName)}</div>
               <div className="sidebar-footer-meta" style={{ minWidth: 0, flex: 1 }}>
-                <div
-                  style={{
-                    fontWeight: 700,
-                    fontSize: '0.84rem',
-                    color: 'var(--text-primary)',
-                    whiteSpace: 'nowrap',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                  }}
-                >
-                  {user.fullName}
-                </div>
-                <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
+                <div className="sidebar-user-name">{user.fullName}</div>
+                <div className="sidebar-user-role">
                   {user.role === 'ADMIN' ? 'Operations Admin' : 'Policyholder'}
                 </div>
               </div>
@@ -159,8 +148,7 @@ export default function Sidebar({
 
           <button
             type="button"
-            className="btn btn-secondary btn-sm"
-            style={{ width: '100%', justifyContent: collapsed && !mobileOpen ? 'center' : 'flex-start' }}
+            className="sidebar-logout-btn"
             onClick={onLogout}
             title="Sign Out"
           >

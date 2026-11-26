@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Printer,
   ShieldCheck,
+  UserCheck,
 } from 'lucide-react';
 import apiClient, { extractErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
@@ -16,6 +17,7 @@ import AnimatedPage from '../components/ui/AnimatedPage';
 import EmptyState from '../components/ui/EmptyState';
 import Modal from '../components/ui/Modal';
 import { SkeletonCardGrid, SkeletonTable } from '../components/ui/Skeleton';
+import StatusBadge from '../components/StatusBadge';
 import AgeEligibilityGauge from '../components/widgets/AgeEligibilityGauge';
 import PolicyCalculatorReceipt from '../components/widgets/PolicyCalculatorReceipt';
 import {
@@ -219,14 +221,23 @@ export default function PolicyRegistrationPage() {
     }
   };
 
+  const productOptionsList = useMemo(() => {
+    if (
+      selectedProduct &&
+      !availableProducts.some((p) => p.productId === selectedProduct.productId)
+    ) {
+      return [selectedProduct, ...availableProducts];
+    }
+    return availableProducts;
+  }, [availableProducts, selectedProduct]);
+
   return (
     <AnimatedPage>
       <div className="page-header">
         <div>
           <h1>Insurance Policy Registration</h1>
           <p>
-            Review your pre-populated profile and selected catalog plan terms, verify entry-age eligibility, and
-            register your policy with an automated installment schedule.
+            Choose an eligible catalog plan, confirm your policy start date, and review your live installment quote.
           </p>
         </div>
         <Link to="/dashboard" className="btn btn-secondary">
@@ -250,10 +261,51 @@ export default function PolicyRegistrationPage() {
       ) : (
         <form onSubmit={handleSubmit} noValidate>
           <div className="configurator-grid">
-            <div>
-              <section className="card">
+            <div style={{ display: 'grid', gap: '1.25rem' }}>
+              {/* Policyholder Strip */}
+              <section className="card" style={{ marginBottom: 0 }}>
+                <div className="card-header" style={{ marginBottom: '0.85rem' }}>
+                  <h2>
+                    <UserCheck size={18} color="var(--brand-primary)" />
+                    <span>Policyholder Profile</span>
+                  </h2>
+                  <span className="badge badge-neutral">Verified Account</span>
+                </div>
+
+                <div className="policy-card-meta-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))' }}>
+                  <div>
+                    <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>
+                      Full Name
+                    </span>
+                    <strong>{user?.fullName || '—'}</strong>
+                  </div>
+                  <div>
+                    <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>
+                      Date of Birth
+                    </span>
+                    <strong className="tabular-nums">{user?.dateOfBirth || 'Not set'}</strong>
+                  </div>
+                  <div>
+                    <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>
+                      Contact
+                    </span>
+                    <strong>{[user?.phone, user?.email].filter(Boolean).join(' · ') || '—'}</strong>
+                  </div>
+                </div>
+              </section>
+
+              {/* Plan Selection & Dates */}
+              <section className="card" style={{ marginBottom: 0 }}>
                 <div className="card-header">
-                  <h2>1. Customer &amp; Plan Details</h2>
+                  <div>
+                    <h2>
+                      <ShieldCheck size={18} color="var(--brand-primary)" />
+                      <span>Plan &amp; Schedule Configuration</span>
+                    </h2>
+                    <p className="section-subtitle">
+                      Select an insurance plan and choose your coverage start date.
+                    </p>
+                  </div>
                 </div>
 
                 {!selectedProduct && availableProducts.length === 0 ? (
@@ -270,32 +322,7 @@ export default function PolicyRegistrationPage() {
                   />
                 ) : (
                   <>
-                    <div className="sub-panel" style={{ marginBottom: '1rem' }}>
-                      <div className="policy-card-meta-grid" style={{ background: 'var(--surface-card)' }}>
-                        <div>
-                          <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>
-                            Customer Name
-                          </span>
-                          <strong>{user?.fullName || '—'}</strong>
-                        </div>
-                        <div>
-                          <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>
-                            Date of Birth
-                          </span>
-                          <strong>{user?.dateOfBirth || 'Not set (Customer profile required)'}</strong>
-                        </div>
-                        <div>
-                          <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>
-                            Contact Information
-                          </span>
-                          <strong>
-                            {[user?.phone, user?.email].filter(Boolean).join(' · ') || '—'}
-                          </strong>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="form-grid">
+                    <div className="form-grid" style={{ marginBottom: '1rem' }}>
                       <div className="form-field">
                         <label htmlFor="product-select">Selected Insurance Product</label>
                         <select
@@ -305,18 +332,11 @@ export default function PolicyRegistrationPage() {
                           value={selectedProductId}
                           onChange={(e) => handleProductChange(e.target.value)}
                         >
-                          {availableProducts.map((p) => (
+                          {productOptionsList.map((p) => (
                             <option key={p.productId} value={p.productId}>
                               {p.policyName} ({p.productCode}) · Ages {p.minEntryAge}–{p.maxEntryAge}
                             </option>
                           ))}
-                          {selectedProduct &&
-                            !availableProducts.some((p) => p.productId === selectedProduct.productId) && (
-                              <option value={selectedProduct.productId}>
-                                {selectedProduct.policyName} ({selectedProduct.productCode}) · Ages{' '}
-                                {selectedProduct.minEntryAge}–{selectedProduct.maxEntryAge}
-                              </option>
-                            )}
                         </select>
                       </div>
 
@@ -335,9 +355,47 @@ export default function PolicyRegistrationPage() {
 
                       <div className="form-field">
                         <label htmlFor="maturity-date">Calculated Maturity Date</label>
-                        <input id="maturity-date" type="text" value={maturityDate} readOnly />
+                        <input
+                          id="maturity-date"
+                          type="text"
+                          className="tabular-nums"
+                          value={maturityDate}
+                          readOnly
+                        />
                       </div>
                     </div>
+
+                    {productOptionsList.length > 1 && (
+                      <div style={{ marginBottom: '0.5rem' }}>
+                        <div style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.45rem' }}>
+                          Quick Plan Comparison
+                        </div>
+                        <div className="option-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
+                          {productOptionsList.map((p) => {
+                            const isSelected = String(p.productId) === String(selectedProductId);
+                            return (
+                              <button
+                                key={p.productId}
+                                type="button"
+                                className={`option-card ${isSelected ? 'selected' : ''}`}
+                                onClick={() => handleProductChange(String(p.productId))}
+                              >
+                                <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', alignItems: 'center', gap: '0.4rem' }}>
+                                  <span className="option-card-title" style={{ fontSize: '0.86rem' }}>{p.policyName}</span>
+                                  <StatusBadge value={p.policyType} />
+                                </div>
+                                <span className="option-card-sub tabular-nums">
+                                  Cover {formatCurrency(p.sumInsured)} · {formatCurrency(p.premiumAmount)} / {formatFrequency(p.premiumFrequency)}
+                                </span>
+                                <span className="option-card-sub tabular-nums">
+                                  {formatTerm(p.termMonths)} · Ages {p.minEntryAge}–{p.maxEntryAge}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
 
                     {isAlreadyOwned && (
                       <div className="alert alert-warning" style={{ marginTop: '0.9rem', marginBottom: 0 }}>
@@ -365,57 +423,6 @@ export default function PolicyRegistrationPage() {
                   </>
                 )}
               </section>
-
-              {selectedProduct && (
-                <section className="card">
-                  <div className="card-header">
-                    <h2>2. Product Coverage Terms</h2>
-                  </div>
-                  <div className="sub-panel">
-                    <div className="policy-card-meta-grid" style={{ background: 'var(--surface-card)' }}>
-                      <div>
-                        <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>
-                          Policy Type
-                        </span>
-                        <strong>{selectedProduct.policyType}</strong>
-                      </div>
-                      <div>
-                        <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>
-                          Policy Name
-                        </span>
-                        <strong>{selectedProduct.policyName}</strong>
-                      </div>
-                      <div>
-                        <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>
-                          Sum Insured
-                        </span>
-                        <strong className="tabular-nums">{formatCurrency(selectedProduct.sumInsured)}</strong>
-                      </div>
-                      <div>
-                        <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>
-                          Term &amp; Payment Frequency
-                        </span>
-                        <strong>
-                          {formatTerm(selectedProduct.termMonths)} ·{' '}
-                          {formatFrequency(selectedProduct.premiumFrequency)}
-                        </strong>
-                      </div>
-                      <div>
-                        <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>
-                          Installment Premium
-                        </span>
-                        <strong className="tabular-nums">{formatCurrency(selectedProduct.premiumAmount)}</strong>
-                      </div>
-                      <div>
-                        <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>
-                          Total Premium Payable
-                        </span>
-                        <strong className="tabular-nums">{formatCurrency(totalPremiumPayable)}</strong>
-                      </div>
-                    </div>
-                  </div>
-                </section>
-              )}
             </div>
 
             <PolicyCalculatorReceipt
@@ -466,11 +473,11 @@ export default function PolicyRegistrationPage() {
             <tbody>
               {schedulePreview.map((row) => (
                 <tr key={row.installmentNumber}>
-                  <td>
+                  <td className="tabular-nums">
                     {row.isFinalJump ? `... #${row.installmentNumber} (Final)` : `#${row.installmentNumber}`}
                   </td>
-                  <td>{row.dueDate}</td>
-                  <td>{row.graceEndDate}</td>
+                  <td className="tabular-nums">{row.dueDate}</td>
+                  <td className="tabular-nums">{row.graceEndDate}</td>
                   <td className="tabular-nums"><strong>{formatCurrency(row.amount)}</strong></td>
                 </tr>
               ))}
@@ -486,7 +493,7 @@ export default function PolicyRegistrationPage() {
         title={
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}>
             <CheckCircle2 size={21} color="var(--success)" />
-            <span>Policy Registration Confirmed!</span>
+            <span>Policy Registration Confirmed</span>
           </span>
         }
         subtitle={confirmation?.message}
@@ -516,12 +523,12 @@ export default function PolicyRegistrationPage() {
           <div style={{ display: 'grid', gap: '0.9rem' }}>
             <div className="quote-highlight-box" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: 0 }}>
               <div>
-                <div style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--brand-primary-dark)', textTransform: 'uppercase' }}>
+                <div style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--brand-primary-dark)' }}>
                   Generated Policy Identifier
                 </div>
-                <code style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--brand-primary-dark)' }}>
+                <span className="id-code" style={{ fontSize: '1.22rem', fontWeight: 800, color: 'var(--brand-primary-dark)' }}>
                   {confirmation.policyNumber}
-                </code>
+                </span>
               </div>
               <span className="badge badge-success">ACTIVE</span>
             </div>
@@ -537,11 +544,11 @@ export default function PolicyRegistrationPage() {
               </div>
               <div>
                 <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>Start Date</span>
-                <strong>{confirmation.startDate}</strong>
+                <strong className="tabular-nums">{confirmation.startDate}</strong>
               </div>
               <div>
                 <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>Maturity Date</span>
-                <strong>{confirmation.maturityDate}</strong>
+                <strong className="tabular-nums">{confirmation.maturityDate}</strong>
               </div>
               <div>
                 <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>Installment Premium</span>

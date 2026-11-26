@@ -2,6 +2,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { CalendarRange, CheckCircle2, Receipt, ShieldCheck, Sparkles } from 'lucide-react';
 import { formatCurrency, formatFrequency, formatTerm, monthsPerInstallment } from '../../utils/formatters';
 import StatusBadge from '../StatusBadge';
+import Tooltip from '../ui/Tooltip';
 
 export default function PolicyCalculatorReceipt({
   product,
@@ -39,21 +40,21 @@ export default function PolicyCalculatorReceipt({
     <aside className="card sticky-summary" aria-label="Live Policy Quote Summary" aria-live="polite">
       <div className="card-header" style={{ marginBottom: '0.85rem' }}>
         <div>
-          <h2 style={{ fontSize: '1.08rem' }}>
+          <h2>
             <Receipt size={18} color="var(--brand-primary)" />
-            <span>Live Quote &amp; Breakdown</span>
+            <span>Live Policy Quote</span>
           </h2>
-          <small style={{ color: 'var(--text-muted)' }}>Catalog plan pricing</small>
+          <p className="section-subtitle">Catalog pricing &amp; schedule summary</p>
         </div>
         <StatusBadge value={product.policyType} />
       </div>
 
-      <div className="sub-panel" style={{ marginBottom: '0.9rem' }}>
-        <div style={{ fontWeight: 700, fontSize: '0.96rem', color: 'var(--text-primary)' }}>
+      <div className="sub-panel" style={{ marginBottom: '1rem' }}>
+        <div style={{ fontWeight: 700, fontSize: '0.98rem', color: 'var(--text-primary)' }}>
           {product.policyName}
         </div>
         <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: '0.15rem' }}>
-          Policyholder: <strong>{customer?.fullName || 'Not selected'}</strong>
+          Policyholder: <strong style={{ color: 'var(--text-primary)' }}>{customer?.fullName || 'Not selected'}</strong>
         </div>
 
         <div
@@ -64,18 +65,18 @@ export default function PolicyCalculatorReceipt({
             marginTop: '0.65rem',
             paddingTop: '0.6rem',
             borderTop: '1px solid var(--border-subtle)',
-            fontSize: '0.8rem',
+            fontSize: '0.81rem',
             color: 'var(--text-secondary)',
           }}
         >
           <CalendarRange size={15} color="var(--brand-primary)" />
-          <span>
+          <span className="tabular-nums">
             {startDate || '—'} → <strong>{maturityDate || '—'}</strong>
           </span>
         </div>
       </div>
 
-      <div style={{ display: 'grid', gap: '0.55rem', fontSize: '0.86rem', marginBottom: '1rem' }}>
+      <div style={{ display: 'grid', gap: '0.55rem', fontSize: '0.87rem', marginBottom: '1rem' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between' }}>
           <span style={{ color: 'var(--text-secondary)' }}>Sum Insured</span>
           <strong className="tabular-nums">{formatCurrency(effectiveSumInsured)}</strong>
@@ -96,7 +97,7 @@ export default function PolicyCalculatorReceipt({
 
       <div className="quote-highlight-box">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-          <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--brand-primary-dark)' }}>
+          <span style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--brand-primary-dark)' }}>
             Per Installment
           </span>
           <AnimatePresence mode="popLayout" initial={false}>
@@ -104,7 +105,7 @@ export default function PolicyCalculatorReceipt({
               key={effectivePremiumAmount}
               initial={{ opacity: 0.5, y: -4 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.18 }}
+              transition={{ duration: 0.16 }}
               className="tabular-nums"
               style={{
                 fontSize: '1.35rem',
@@ -153,13 +154,17 @@ export default function PolicyCalculatorReceipt({
           alignItems: 'center',
           justifyContent: 'center',
           gap: '0.35rem',
-          marginTop: '0.65rem',
-          fontSize: '0.75rem',
+          marginTop: '0.7rem',
+          fontSize: '0.77rem',
           color: 'var(--text-muted)',
         }}
       >
         <CheckCircle2 size={13} color="var(--success)" />
         <span>1-month grace window included per installment</span>
+        <Tooltip
+          label="Grace period details"
+          content="Each installment can be settled up to 1 calendar month after its due date without late penalty. Payments after grace incur a 10% late fee."
+        />
       </div>
     </aside>
   );

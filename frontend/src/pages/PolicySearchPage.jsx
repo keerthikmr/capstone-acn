@@ -90,15 +90,15 @@ export default function PolicySearchPage() {
     <AnimatedPage>
       <div className="page-header">
         <div>
-          <h1>Customer Insurance Policy Search</h1>
+          <h1>Policy &amp; Account Search</h1>
           <p>
-            Search policies by Policy Identifier, Customer Name, or Policy Identifier + Date of Birth with live
-            payment balances and direct workflow actions.
+            Search policies by Policy Identifier, Customer Name, or combined Date of Birth with live payment balances
+            and direct workflow actions.
           </p>
         </div>
         <span className={`role-chip ${isAdmin ? 'admin' : ''}`}>
           {isAdmin ? <ShieldCheck size={14} /> : <UserCheck size={14} />}
-          <span>{isAdmin ? 'Searching All Customer Policies' : 'Scoped to Your Account Policies'}</span>
+          <span>{isAdmin ? 'All Customer Policies' : 'Your Account Policies'}</span>
         </span>
       </div>
 
@@ -111,7 +111,7 @@ export default function PolicySearchPage() {
 
       <section className="card">
         <form onSubmit={handleSubmit} noValidate>
-          <div className="form-grid">
+          <div className="form-grid" style={{ alignItems: 'end' }}>
             <div className="form-field">
               <label htmlFor="search-name">Customer Name</label>
               <input
@@ -147,24 +147,24 @@ export default function PolicySearchPage() {
                 onChange={(e) => setDateOfBirth(e.target.value)}
               />
             </div>
-          </div>
 
-          <div className="actions-row">
-            <button type="submit" className="btn btn-primary" disabled={loading}>
-              <Search size={16} />
-              <span>{loading ? 'Searching...' : 'Search Policies'}</span>
-            </button>
-            <button type="button" className="btn btn-secondary" onClick={handleReset}>
-              <RotateCcw size={15} />
-              <span>Clear</span>
-            </button>
+            <div className="actions-row" style={{ marginTop: 0 }}>
+              <button type="submit" className="btn btn-primary" disabled={loading}>
+                <Search size={16} />
+                <span>{loading ? 'Searching...' : 'Search Policies'}</span>
+              </button>
+              <button type="button" className="btn btn-secondary" onClick={handleReset}>
+                <RotateCcw size={15} />
+                <span>Clear</span>
+              </button>
+            </div>
           </div>
         </form>
       </section>
 
       {loading && (
         <section className="card">
-          <SkeletonTable rows={5} columns={7} />
+          <SkeletonTable rows={5} columns={6} />
         </section>
       )}
 
@@ -183,14 +183,14 @@ export default function PolicySearchPage() {
           <div className="card-header">
             <div>
               <h2>Search Results</h2>
-              <small style={{ color: 'var(--text-muted)' }}>
-                {results.totalElements} matching record(s) found
-              </small>
+              <p className="section-subtitle">
+                <span className="tabular-nums">{results.totalElements}</span> matching record(s) found
+              </p>
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
               <label htmlFor="search-page-size" style={{ fontSize: '0.82rem', fontWeight: 600 }}>
-                Rows per page:
+                Rows:
               </label>
               <select
                 id="search-page-size"
@@ -218,20 +218,16 @@ export default function PolicySearchPage() {
             />
           ) : (
             <>
-              <div className="table-wrap">
+              <div className="table-wrap desktop-only-table">
                 <table>
                   <thead>
                     <tr>
-                      <th>Policy Identifier</th>
-                      <th>Customer Name</th>
-                      <th>Date of Birth</th>
-                      <th>Policy Name</th>
-                      <th>Policy Type</th>
-                      <th>Start → Maturity</th>
+                      <th>Policy</th>
+                      <th>Customer &amp; DOB</th>
+                      <th>Coverage Period</th>
                       <th>Total Payable</th>
+                      <th>Paid / Remaining</th>
                       <th>Payment Status</th>
-                      <th>Total Paid</th>
-                      <th>Remaining Premium</th>
                       <th>Actions</th>
                     </tr>
                   </thead>
@@ -246,24 +242,34 @@ export default function PolicySearchPage() {
                       return (
                         <tr key={row.policyId}>
                           <td>
-                            <code><strong>{row.policyNumber}</strong></code>
+                            <div className="id-code">{row.policyNumber}</div>
+                            <div style={{ fontWeight: 600, fontSize: '0.85rem' }}>{row.policyName}</div>
+                            <div style={{ marginTop: '0.2rem' }}><StatusBadge value={row.policyType} /></div>
                           </td>
-                          <td>{row.customerName}</td>
-                          <td>{row.dateOfBirth}</td>
-                          <td>{row.policyName}</td>
-                          <td><StatusBadge value={row.policyType} /></td>
-                          <td>{row.startDate} → {row.maturityDate}</td>
-                          <td className="tabular-nums">{formatCurrency(row.totalPremiumPayable)}</td>
-                          <td><StatusBadge value={row.premiumPaymentStatus} /></td>
-                          <td className="tabular-nums">{formatCurrency(row.totalPremiumPaid)}</td>
+                          <td>
+                            <strong>{row.customerName}</strong>
+                            <div className="tabular-nums" style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                              DOB: {row.dateOfBirth}
+                            </div>
+                          </td>
+                          <td className="tabular-nums" style={{ fontSize: '0.84rem' }}>
+                            {row.startDate} → {row.maturityDate}
+                          </td>
+                          <td className="tabular-nums"><strong>{formatCurrency(row.totalPremiumPayable)}</strong></td>
                           <td className="tabular-nums">
-                            <strong>{formatCurrency(row.remainingPremium)}</strong>
+                            <div style={{ color: 'var(--success)', fontSize: '0.82rem' }}>
+                              Paid: {formatCurrency(row.totalPremiumPaid)}
+                            </div>
+                            <div>
+                              <strong>Due: {formatCurrency(row.remainingPremium)}</strong>
+                            </div>
                             {hasPenalty && (
-                              <small style={{ display: 'block', color: 'var(--danger)', fontSize: '0.73rem' }}>
-                                Incl. {formatCurrency(penaltyDiff)} late fee(s)
+                              <small style={{ display: 'block', color: 'var(--danger)', fontSize: '0.74rem' }}>
+                                Incl. {formatCurrency(penaltyDiff)} late fee
                               </small>
                             )}
                           </td>
+                          <td><StatusBadge value={row.premiumPaymentStatus} /></td>
                           <td>
                             <div className="actions-row" style={{ marginTop: 0, gap: '0.35rem' }}>
                               <button
@@ -283,7 +289,7 @@ export default function PolicySearchPage() {
                                 }
                               >
                                 <CreditCard size={13} />
-                                <span>Manage Payments</span>
+                                <span>Payments</span>
                               </button>
                               <button
                                 type="button"
@@ -305,9 +311,65 @@ export default function PolicySearchPage() {
                 </table>
               </div>
 
+              <div className="mobile-only-cards">
+                {results.content.map((row) => {
+                  const penaltyDiff =
+                    Number(row.totalPremiumPaid || 0) +
+                    Number(row.remainingPremium || 0) -
+                    Number(row.totalPremiumPayable || 0);
+                  const hasPenalty = penaltyDiff > 0.01;
+
+                  return (
+                    <div key={row.policyId} className="mobile-data-card">
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem' }}>
+                        <div>
+                          <div className="id-code">{row.policyNumber}</div>
+                          <strong>{row.policyName}</strong>
+                        </div>
+                        <StatusBadge value={row.premiumPaymentStatus} />
+                      </div>
+                      <div className="mobile-data-grid tabular-nums">
+                        <div>
+                          <span style={{ color: 'var(--text-muted)', display: 'block' }}>Customer</span>
+                          <strong>{row.customerName}</strong>
+                        </div>
+                        <div>
+                          <span style={{ color: 'var(--text-muted)', display: 'block' }}>Remaining</span>
+                          <strong>{formatCurrency(row.remainingPremium)}</strong>
+                          {hasPenalty && (
+                            <div style={{ fontSize: '0.73rem', color: 'var(--danger)' }}>
+                              +{formatCurrency(penaltyDiff)} fee
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                      <div className="actions-row" style={{ marginTop: 0 }}>
+                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => setInspectedPolicy(row)}>
+                          Details
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={() => navigate(`/payments?policyNumber=${encodeURIComponent(row.policyNumber)}`)}
+                        >
+                          Payments
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => navigate(`/claims?policyNumber=${encodeURIComponent(row.policyNumber)}`)}
+                        >
+                          Claim
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
               {results.totalElements > 0 && (
                 <div className="pagination-bar">
-                  <span>
+                  <span className="tabular-nums">
                     Page {page + 1} of {Math.max(results.totalPages, 1)} · Showing {results.content.length} of{' '}
                     {results.totalElements}
                   </span>

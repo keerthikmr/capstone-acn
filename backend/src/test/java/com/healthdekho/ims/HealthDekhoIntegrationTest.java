@@ -11,6 +11,7 @@ import com.healthdekho.ims.dto.LoginRequest;
 import com.healthdekho.ims.dto.PolicyRegistrationRequest;
 import com.healthdekho.ims.dto.PremiumPaymentRequest;
 import com.healthdekho.ims.dto.RecommendationRequestDto;
+import com.healthdekho.ims.dto.SignupRequest;
 import com.healthdekho.ims.entity.ClaimStatus;
 import com.healthdekho.ims.entity.DocumentStatus;
 import com.healthdekho.ims.entity.PolicyType;
@@ -74,6 +75,86 @@ class HealthDekhoIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.email", is("aarav.sharma@example.com")))
                 .andExpect(jsonPath("$.fullName", is("Aarav Sharma")));
+    }
+
+    @Test
+    @DisplayName("AUTH-02: Signs up new customer, returns JWT, rejects duplicates and invalid payloads")
+    void signupCreatesCustomerRejectsDuplicatesAndInvalidPayloads() throws Exception {
+        // Invalid payload (short password + future DOB) -> 400
+        SignupRequest invalidRequest = new SignupRequest(
+                "Priya Nair",
+                "priya.nair@example.com",
+                "9876543210",
+                LocalDate.now().plusDays(1),
+                "short"
+        );
+        mockMvc.perform(post("/api/auth/signup")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(invalidRequest)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.password").exists())
+                .andExpect(jsonPath("$.fieldErrors.dateOfBirth").exists());
+
+        // Duplicate seeded customer email -> 409 Conflict
+        SignupRequest duplicateCustomer = new SignupRequest(
+                "Aarav Duplicate",
+                "AARAV.SHARMA@example.com",
+                "9876543210",
+                LocalDate.of(1992, 6, 15),
+                "StrongPass@123"
+        );
+        mockMvc.perform(post("/api/auth/signup")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(duplicateCustomer)))
+                .andExpect(status().isConflict());
+
+        // Configured admin email -> 409 Conflict
+        SignupRequest adminEmailSignup = new SignupRequest(
+                "Fake Admin",
+                "ops.admin@healthdekho.com",
+                "9876543210",
+                LocalDate.of(1992, 6, 15),
+                "StrongPass@123"
+        );
+        mockMvc.perform(post("/api/auth/signup")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(adminEmailSignup)))
+                .andExpect(status().isConflict());
+
+        // Valid signup -> 201 Created with token and profile
+        SignupRequest validSignup = new SignupRequest(
+                "Priya Nair",
+                "  Priya.Nair@example.com ",
+                "9876543210",
+                LocalDate.of(1995, 3, 18),
+                "StrongPass@123"
+        );
+        MvcResult signupResult = mockMvc.perform(post("/api/auth/signup")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(validSignup)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.token").isNotEmpty())
+                .andExpect(jsonPath("$.customer.email", is("priya.nair@example.com")))
+                .andExpect(jsonPath("$.customer.fullName", is("Priya Nair")))
+                .andExpect(jsonPath("$.customer.role", is("CUSTOMER")))
+                .andReturn();
+
+        String signupToken = objectMapper.readTree(signupResult.getResponse().getContentAsString())
+                .get("token").asText();
+
+        // Returned token authenticates against /api/auth/me
+        mockMvc.perform(get("/api/auth/me")
+                        .header("Authorization", "Bearer " + signupToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.email", is("priya.nair@example.com")));
+
+        // Subsequent login succeeds with the registered password
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new LoginRequest("priya.nair@example.com", "StrongPass@123"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.customer.fullName", is("Priya Nair")));
     }
 
     @Test

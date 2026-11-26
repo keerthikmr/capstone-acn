@@ -1,10 +1,11 @@
 import { Monitor, Moon, Sun } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
+import SegmentedControl from './SegmentedControl';
 
 const OPTIONS = [
-  { value: 'light', label: 'Light', icon: Sun },
-  { value: 'dark', label: 'Dark', icon: Moon },
-  { value: 'system', label: 'Auto', icon: Monitor },
+  { value: 'light', label: 'Light', icon: Sun, title: 'Light theme' },
+  { value: 'dark', label: 'Dark', icon: Moon, title: 'Dark theme' },
+  { value: 'system', label: 'Auto', icon: Monitor, title: 'System theme' },
 ];
 
 export default function ThemeToggle({ compact = false }) {
@@ -28,25 +29,13 @@ export default function ThemeToggle({ compact = false }) {
   }
 
   return (
-    <div className="segmented-control" role="group" aria-label="Color theme mode">
-      {OPTIONS.map((opt) => {
-        const Icon = opt.icon;
-        const active = themeMode === opt.value;
-        return (
-          <button
-            key={opt.value}
-            type="button"
-            className={`segmented-btn ${active ? 'active' : ''}`}
-            style={{ padding: '0.32rem 0.6rem', fontSize: '0.76rem' }}
-            onClick={() => setThemeMode(opt.value)}
-            aria-pressed={active}
-            title={`${opt.label} theme`}
-          >
-            <Icon size={13} />
-            <span>{opt.label}</span>
-          </button>
-        );
-      })}
-    </div>
+    <SegmentedControl
+      options={OPTIONS}
+      value={themeMode}
+      onChange={setThemeMode}
+      layoutId="theme-toggle-pill"
+      ariaLabel="Color theme mode"
+      size="sm"
+    />
   );
 }
