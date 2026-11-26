@@ -76,14 +76,14 @@
   font-weight: 800;
   font-size: 1.05rem;
   letter-spacing: -0.02em;
-  color: #ffffff;
+  color: var(--text-sidebar);
   white-space: nowrap;
 }
 
 .brand-tagline {
   font-size: 0.72rem;
   font-weight: 500;
-  color: #60a5fa;
+  color: var(--text-sidebar-tagline);
   white-space: nowrap;
 }
 
@@ -92,7 +92,7 @@
   height: 30px;
   border-radius: 8px;
   border: 1px solid var(--border-sidebar);
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--sidebar-btn-bg);
   color: var(--text-sidebar-muted);
   display: grid;
   place-items: center;
@@ -102,8 +102,8 @@
 }
 
 .sidebar-collapse-btn:hover {
-  background: rgba(255, 255, 255, 0.14);
-  color: #ffffff;
+  background: var(--sidebar-btn-hover-bg);
+  color: var(--sidebar-btn-hover-text);
 }
 
 .sidebar-nav {
@@ -137,7 +137,7 @@
   border-radius: 10px;
   font-size: 0.875rem;
   font-weight: 500;
-  color: #cbd5e1;
+  color: var(--text-sidebar-link);
   transition: color 0.15s ease, background-color 0.15s ease;
   position: relative;
   isolation: isolate;
@@ -145,11 +145,11 @@
 
 .sidebar-link:hover {
   background: var(--surface-sidebar-hover);
-  color: #ffffff;
+  color: var(--text-sidebar);
 }
 
 .sidebar-link.active {
-  color: #ffffff;
+  color: var(--text-sidebar-active);
   font-weight: 600;
 }
 
@@ -158,7 +158,7 @@
   inset: 0;
   border-radius: 10px;
   background: var(--surface-sidebar-active);
-  border-left: 3px solid #2dd4bf;
+  border-left: 3px solid var(--sidebar-active-bar);
   z-index: -1;
 }
 
@@ -194,7 +194,7 @@
 .sidebar-user-name {
   font-weight: 600;
   font-size: 0.84rem;
-  color: #ffffff;
+  color: var(--text-sidebar);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -213,8 +213,8 @@
   padding: 0.5rem 0.75rem;
   border-radius: 9px;
   border: 1px solid var(--border-sidebar);
-  background: rgba(255, 255, 255, 0.05);
-  color: #e2e8f0;
+  background: var(--sidebar-logout-bg);
+  color: var(--sidebar-logout-text);
   font-size: 0.83rem;
   font-weight: 600;
   cursor: pointer;
@@ -222,9 +222,9 @@
 }
 
 .sidebar-logout-btn:hover {
-  background: rgba(220, 38, 38, 0.22);
-  border-color: rgba(248, 113, 113, 0.4);
-  color: #ffffff;
+  background: var(--sidebar-logout-hover-bg);
+  border-color: var(--sidebar-logout-hover-border);
+  color: var(--sidebar-logout-hover-text);
 }
 
 .sidebar.collapsed .sidebar-logout-btn {

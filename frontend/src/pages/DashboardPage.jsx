@@ -742,6 +742,8 @@ export default function DashboardPage() {
 
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.55rem', alignItems: 'center' }}>
               <input
+                id="dashboard-product-search"
+                name="productSearch"
                 type="text"
                 className="control-compact"
                 aria-label="Filter products by name or code"
@@ -751,6 +753,8 @@ export default function DashboardPage() {
                 style={{ width: '175px' }}
               />
               <select
+                id="dashboard-product-frequency"
+                name="productFrequency"
                 className="control-compact"
                 aria-label="Filter by premium frequency"
                 value={productFreqFilter}
@@ -763,6 +767,8 @@ export default function DashboardPage() {
                 <option value="MONTHLY">Monthly</option>
               </select>
               <input
+                id="dashboard-max-premium"
+                name="maxPremium"
                 type="number"
                 className="control-compact"
                 aria-label="Maximum premium amount"

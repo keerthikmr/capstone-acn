@@ -860,7 +860,7 @@ export default function PremiumPaymentPage() {
                             />
                           </td>
                           <td className="tabular-nums"><strong>#{inst.installmentNumber}</strong></td>
-                          <td>{inst.billingPeriod}</td>
+                          <td className="tabular-nums" style={{ whiteSpace: 'nowrap' }}>{inst.billingPeriod}</td>
                           <td className="tabular-nums">
                             <div>Due: <strong>{inst.dueDate}</strong></div>
                             <div style={{ fontSize: '0.77rem', color: 'var(--text-muted)' }}>
@@ -984,9 +984,11 @@ export default function PremiumPaymentPage() {
 
                   return (
                     <div key={inst.installmentId} className={`mobile-data-card ${cardMod}`}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
-                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', fontWeight: 700, cursor: isCheckboxDisabled ? 'default' : 'pointer' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', fontWeight: 700, whiteSpace: 'nowrap', cursor: isCheckboxDisabled ? 'default' : 'pointer' }}>
                           <input
+                            id={`mobile-select-inst-${inst.installmentId}`}
+                            name={`mobileSelectInst_${inst.installmentId}`}
                             type="checkbox"
                             disabled={isCheckboxDisabled}
                             checked={isChecked}
