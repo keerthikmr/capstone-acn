@@ -11,9 +11,10 @@ HealthDekho follows a layered enterprise architecture (`Controller` → `Service
 | Layer | Technology |
 | --- | --- |
 | **Backend** | Java 21, Spring Boot 3.5.7, Spring Web, Spring Security (Stateless JWT + BCrypt), Spring Data JPA, Bean Validation |
-| **Database & Migrations** | PostgreSQL (production) / H2 in PostgreSQL compatibility mode (`dev` & `test`), Flyway (`V1__init_schema.sql`, `V2__seed_sample_data.sql`) |
-| **AI Integration** | Spring AI (`spring-ai-starter-model-openai`, OpenAI-compatible chat models) with deterministic offline fallback (`mock-ai`) |
-| **Frontend** | React 18 (functional components & hooks), React Router v6, Axios (JWT interceptors & centralized error extraction), Vite |
+| **Database & Migrations** | PostgreSQL (`prod`, Flyway disabled + `ddl-auto=validate`) / H2 in PostgreSQL compatibility mode (`dev` & `test` via Flyway `V1__init_schema.sql`, `V2__seed_sample_data.sql`) |
+| **AI Integration** | Spring AI `1.1.8` (`spring-ai-starter-model-bedrock-converse`, AWS Bedrock Claude Haiku 4.5) with deterministic offline fallback (`mock-ai`) |
+| **Frontend** | React 18 (functional components & hooks), React Router v6, Axios (JWT interceptors & centralized error extraction), Vite, Vitest |
+| **Cloud & CI/CD** | AWS Elastic Beanstalk (Corretto 21), S3 + CloudFront, AWS Secrets Manager (`prod/capstone`), GitHub Actions CI + JaCoCo |
 
 ---
 
@@ -71,19 +72,23 @@ Flyway migrations manage the normalized schema (`NUMERIC(19,2)` for currency, `D
 
 ---
 
-## Future Enhancements & Implementation Plan
+## Optional / Future-Scope Capability (`FE-1`)
 
-### FE-1: AI-Assisted Claim Assessment and Approval *(Planned Next Release)*
-Currently excluded from active scope per specification; designed to automate claim intake and compliance verification while preserving strict deterministic approval authority:
-- **Claim Registration**: React claim submission form capturing Claim Identifier, Policy/Customer references, Claim Date, Claim Amount, Claim Description, and Supporting Document availability/verification status (no file storage required).
-- **AI Tool-Calling Assessment**: Spring AI `@Tool` integration to fetch policy validity and premium payment history from the database and summarize claim risk/readiness.
-- **Deterministic Approval Gates**: Mandatory rules enforcing policy validity on claim date, full payment of due premiums with zero overdue/outstanding balances, and verified supporting documents—ensuring AI summaries or AI outages can never override rule failures or auto-approve a claim (`APPROVED`, `REJECTED`, `PENDING_DOCUMENTS`, `PENDING_REVIEW`).
+### FE-1: AI-Assisted Claim Assessment and Approval *(Optional / Future-Scope Implementation)*
+Per the capstone specification and submission template, `FE-1` belongs to the future-enhancement scope (`FR-1`–`FR-5` are core). It is implemented optionally behind `/api/claims/**` and `ClaimsPage.jsx` while preserving strict deterministic approval authority:
+- **Claim Registration**: React claim submission form capturing Claim Identifier (`CLM-YYYY-XXXX`), Policy/Customer references, Claim Date, Claim Amount, Claim Description, and Supporting Document availability/verification status.
+- **AI Tool-Calling Assessment**: Spring AI `@Tool` callbacks (`ClaimAssessmentTools`) read policy validity and premium payment history from the database to summarize claim readiness.
+- **Deterministic Approval Gates**: `ClaimComplianceService` enforces policy validity on claim date, full payment of due premiums with zero overdue/outstanding balances, and verified supporting documents—ensuring AI summaries or AI outages never override rule failures or auto-approve a claim (`APPROVED`, `REJECTED`, `PENDING_DOCUMENTS`, `PENDING_REVIEW`).
 
-**Short Execution Plan:**
-1. **Database Migration (`V3`)**: Add `insurance_claim`, `claim_assessment`, and `claim_decision` tables with foreign keys, status constraints, and audit timestamps.
-2. **Domain & AI Layer**: Implement a deterministic `ClaimComplianceService` for policy/payment/document checks alongside a Spring AI tool-calling advisor that produces non-authoritative assessment summaries.
-3. **API & Frontend Workflow**: Expose `/api/claims` endpoints for submission, assessment, and role-restricted decisioning (`ADMIN`), paired with React Claim Submission and Adjudication views.
-4. **Verification**: Add integration tests verifying every rejection gate, AI-failure fallback behavior, and end-to-end persistence.
+---
+
+## BMAD Deliverables & Architecture Documentation
+
+- **Business (User Stories & Traceability)**: [docs/bmad/01-business-user-stories.md](docs/bmad/01-business-user-stories.md)
+- **Model (ER Diagram, API & AI Schemas)**: [docs/bmad/02-domain-data-ai-model.md](docs/bmad/02-domain-data-ai-model.md)
+- **Architecture (C4 Views, AWS Topology & ADRs)**: [docs/bmad/03-architecture-c4-adrs.md](docs/bmad/03-architecture-c4-adrs.md)
+- **Delivery & Operational Runbook**: [docs/bmad/04-delivery-and-runbook.md](docs/bmad/04-delivery-and-runbook.md)
+- **AWS Deployment Walkthrough**: [dev-notes/aws-deployment-walkthrough.pdf](dev-notes/aws-deployment-walkthrough.pdf)
 
 ---
 
@@ -103,15 +108,15 @@ cd backend
 # Zero-config local mode (embedded H2 in PostgreSQL mode + deterministic AI fallback):
 SPRING_PROFILES_ACTIVE=dev,mock-ai ./mvnw spring-boot:run
 
-# Live OpenAI-compatible Spring AI mode (with local H2 or PostgreSQL via DB_URL):
-OPENAI_API_KEY=your-key SPRING_PROFILES_ACTIVE=dev ./mvnw spring-boot:run
+# Live AWS Bedrock Spring AI mode (requires AWS credentials & Bedrock access in ap-south-1):
+AWS_REGION=ap-south-1 SPRING_PROFILES_ACTIVE=dev ./mvnw spring-boot:run
 
-# PostgreSQL production-style configuration:
+# PostgreSQL production-style configuration (AWS Elastic Beanstalk uses prod profile + Secrets Manager):
 DB_URL=jdbc:postgresql://localhost:5432/healthdekho \
 DB_USERNAME=postgres \
 DB_PASSWORD=postgres \
 JWT_SECRET=your-256-bit-secret \
-OPENAI_API_KEY=your-key \
+AWS_REGION=ap-south-1 \
 ./mvnw spring-boot:run
 ```
 
@@ -126,13 +131,13 @@ npm run dev
 
 Frontend runs on `http://localhost:5173` and connects to `http://localhost:8080/api` (configurable via `VITE_API_BASE_URL`).
 
-### 3. Automated Tests & Build
+### 3. Automated Tests, Coverage & Build
 ```bash
-# Backend integration & AI guardrail tests (Flyway + H2 PostgreSQL mode)
+# Backend integration & AI guardrail tests + JaCoCo coverage report (target/site/jacoco/index.html)
 cd backend && ./mvnw test
 
-# Frontend production bundle
-cd frontend && npm run build
+# Frontend Vitest suite and production bundle
+cd frontend && npm test && npm run build
 ```
 
 ---

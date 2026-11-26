@@ -10,6 +10,7 @@ import com.healthdekho.ims.entity.InsuranceClaim;
 import com.healthdekho.ims.entity.PolicyValidityStatus;
 import com.healthdekho.ims.entity.PremiumComplianceStatus;
 import com.healthdekho.ims.service.ClaimComplianceService;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.beans.factory.ObjectProvider;
@@ -28,6 +29,7 @@ import static org.mockito.Mockito.when;
 class SpringAiClaimAssessmentAdvisorTest {
 
     @Test
+    @DisplayName("FE1-02: Invokes Spring AI tool-calling model and formats advisory summary")
     @SuppressWarnings("unchecked")
     void invokesToolCallingModelAndFormatsAdvisorySummary() {
         ChatClient.Builder builder = mock(ChatClient.Builder.class);
@@ -83,6 +85,7 @@ class SpringAiClaimAssessmentAdvisorTest {
     }
 
     @Test
+    @DisplayName("FE1-03: AI failure falls back safely without auto-approving or overriding failures")
     @SuppressWarnings("unchecked")
     void aiFailureFallsBackSafelyWithoutApprovingOrOverridingFailures() {
         ChatClient.Builder builder = mock(ChatClient.Builder.class);

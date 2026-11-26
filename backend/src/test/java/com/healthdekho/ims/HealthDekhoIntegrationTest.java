@@ -14,6 +14,7 @@ import com.healthdekho.ims.dto.RecommendationRequestDto;
 import com.healthdekho.ims.entity.ClaimStatus;
 import com.healthdekho.ims.entity.DocumentStatus;
 import com.healthdekho.ims.entity.PolicyType;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -57,6 +58,7 @@ class HealthDekhoIntegrationTest {
     private ClaimAssessmentTools claimAssessmentTools;
 
     @Test
+    @DisplayName("AUTH-01: Rejects invalid credentials and authenticates seeded customer")
     void loginRejectsInvalidCredentialsAndAuthenticatesSeededCustomer() throws Exception {
         mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -75,6 +77,7 @@ class HealthDekhoIntegrationTest {
     }
 
     @Test
+    @DisplayName("DASH-01 / DISC-01: Dashboard and available products exclude already registered policies")
     void dashboardAndAvailableProductsExcludeAlreadyRegisteredPolicies() throws Exception {
         String token = loginAs("aarav.sharma@example.com");
 
@@ -93,6 +96,7 @@ class HealthDekhoIntegrationTest {
     }
 
     @Test
+    @DisplayName("AI-01: AI recommendations exclude registered products, validate DOB, and persist selection")
     void aiRecommendationsExcludeRegisteredProductsAndPersistRequest() throws Exception {
         String token = loginAs("aarav.sharma@example.com");
 
@@ -145,6 +149,7 @@ class HealthDekhoIntegrationTest {
     }
 
     @Test
+    @DisplayName("REG-01 / PAY-01: Policy registration prevents duplicates, generates schedule, and blocks duplicate payment")
     void policyRegistrationPreventsDuplicatesAndGeneratesInstallments() throws Exception {
         String rohanToken = loginAs("rohan.verma@example.com");
 
@@ -208,6 +213,7 @@ class HealthDekhoIntegrationTest {
     }
 
     @Test
+    @DisplayName("PAY-02: Post-grace late payment applies 10% penalty and prevents overpayment")
     void latePaymentAfterGracePeriodAppliesTenPercentPenaltyAndPreventsOverpayment() throws Exception {
         String aaravToken = loginAs("aarav.sharma@example.com");
 
@@ -259,6 +265,7 @@ class HealthDekhoIntegrationTest {
     }
 
     @Test
+    @DisplayName("SEA-01: Policy search validates criteria and enforces role-based customer isolation")
     void policySearchSupportsCriteriaValidationAndRoleScoping() throws Exception {
         String adminToken = loginAs("ops.admin@healthdekho.com");
         String aaravToken = loginAs("aarav.sharma@example.com");
@@ -282,6 +289,7 @@ class HealthDekhoIntegrationTest {
     }
 
     @Test
+    @DisplayName("PAY-03: Enforces sequential installment payment order across single and batch payments")
     void enforcesSequentialInstallmentPaymentOrder() throws Exception {
         String aaravToken = loginAs("aarav.sharma@example.com");
 
@@ -331,6 +339,7 @@ class HealthDekhoIntegrationTest {
     }
 
     @Test
+    @DisplayName("DASH-02 / REG-02: Dashboard timeline stages and policy deregistration end-to-end")
     void dashboardTimelineAndPolicyDeregistrationWorkEndToEnd() throws Exception {
         String rohanToken = loginAs("rohan.verma@example.com");
 
@@ -380,6 +389,7 @@ class HealthDekhoIntegrationTest {
     }
 
     @Test
+    @DisplayName("FE1-01: Claims compliance gates block approval until all mandatory checks pass")
     void claimsComplianceGatesBlockApprovalUntilAllMandatoryChecksPass() throws Exception {
         String aaravToken = loginAs("aarav.sharma@example.com");
         String adminToken = loginAs("ops.admin@healthdekho.com");
