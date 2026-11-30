@@ -203,8 +203,8 @@ export default function Topbar({ user, onOpenMobileMenu, onLogout }) {
                 setAlertsOpen(false);
               }}
             >
-              <span className="avatar-circle sm">{getInitials(user.fullName)}</span>
-              <span className="account-trigger-name">{user.fullName}</span>
+              <span className="avatar-circle sm">{getInitials(user.customerName)}</span>
+              <span className="account-trigger-name">{user.customerName}</span>
               <ChevronDown size={14} color="var(--text-muted)" />
             </button>
 
@@ -219,11 +219,11 @@ export default function Topbar({ user, onOpenMobileMenu, onLogout }) {
                   transition={{ duration: 0.15 }}
                 >
                   <div className="topbar-popover-header" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: '0.35rem' }}>
-                    <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>{user.fullName}</div>
+                    <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>{user.customerName}</div>
                     <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>{user.email}</div>
-                    <span className={`role-chip ${isAdmin ? 'admin' : ''}`} style={{ marginTop: '0.2rem' }}>
-                      {isAdmin ? <ShieldCheck size={13} /> : <UserCheck size={13} />}
-                      <span>{isAdmin ? 'Operations Admin' : 'Customer Account'}</span>
+                    <span className="role-chip" style={{ marginTop: '0.2rem' }}>
+                      <UserCheck size={13} />
+                      <span>Customer Account</span>
                     </span>
                   </div>
                   <div className="topbar-popover-body">

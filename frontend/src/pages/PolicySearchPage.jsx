@@ -253,7 +253,7 @@ export default function PolicySearchPage() {
                             </div>
                           </td>
                           <td className="tabular-nums" style={{ fontSize: '0.84rem' }}>
-                            {row.startDate} → {row.maturityDate}
+                            {row.policyStartDate} → {row.policyMaturityDate}
                           </td>
                           <td className="tabular-nums"><strong>{formatCurrency(row.totalPremiumPayable)}</strong></td>
                           <td className="tabular-nums">

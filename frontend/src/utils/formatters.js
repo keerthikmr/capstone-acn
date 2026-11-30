@@ -10,13 +10,10 @@ export function formatCurrency(value) {
   }).format(num);
 }
 
-export function formatTerm(months) {
-  if (!months) return '-';
-  if (months % 12 === 0) {
-    const years = months / 12;
-    return `${years} ${years === 1 ? 'Year' : 'Years'} (${months} mo)`;
-  }
-  return `${months} Months`;
+export function formatTerm(years) {
+  if (!years) return '-';
+  const num = Number(years);
+  return `${num} ${num === 1 ? 'Year' : 'Years'}`;
 }
 
 export function formatFrequency(freq) {
@@ -49,19 +46,32 @@ export function monthsPerInstallment(freq) {
   }
 }
 
-export function calculateMaturityDate(startDateStr, termMonths) {
-  if (!startDateStr || !termMonths) return '';
+export function installmentsPerYear(freq) {
+  switch (freq) {
+    case 'MONTHLY':
+      return 12;
+    case 'QUARTERLY':
+      return 4;
+    case 'HALF_YEARLY':
+      return 2;
+    case 'YEARLY':
+      return 1;
+    default:
+      return 12;
+  }
+}
+
+export function calculateMaturityDate(startDateStr, policyTermYears) {
+  if (!startDateStr || !policyTermYears) return '';
   const [year, month, day] = startDateStr.split('-').map(Number);
   const date = new Date(Date.UTC(year, month - 1, day));
-  date.setUTCMonth(date.getUTCMonth() + Number(termMonths));
-  date.setUTCDate(date.getUTCDate() - 1);
+  date.setUTCFullYear(date.getUTCFullYear() + Number(policyTermYears));
   return date.toISOString().slice(0, 10);
 }
 
-export function calculateTotalPremium(premiumAmount, frequency, termMonths) {
-  if (!premiumAmount || !frequency || !termMonths) return 0;
-  const interval = monthsPerInstallment(frequency);
-  const installments = Math.ceil(Number(termMonths) / interval);
+export function calculateTotalPremium(premiumAmount, frequency, policyTermYears) {
+  if (!premiumAmount || !frequency || !policyTermYears) return 0;
+  const installments = Number(policyTermYears) * installmentsPerYear(frequency);
   return Number(premiumAmount) * installments;
 }
 
@@ -99,10 +109,10 @@ export function calculateAgeOnDate(dobStr, referenceDateStr) {
   return age;
 }
 
-export function buildInstallmentPreview(startDateStr, termMonths, frequency, installmentPremium, maxPreview = 8) {
-  if (!startDateStr || !termMonths || !frequency || !installmentPremium) return [];
+export function buildInstallmentPreview(startDateStr, policyTermYears, frequency, installmentPremium, maxPreview = 8) {
+  if (!startDateStr || !policyTermYears || !frequency || !installmentPremium) return [];
   const step = monthsPerInstallment(frequency);
-  const totalCount = Math.ceil(Number(termMonths) / step);
+  const totalCount = Number(policyTermYears) * installmentsPerYear(frequency);
   const rows = [];
   const [year, month, day] = startDateStr.split('-').map(Number);
 
@@ -120,4 +130,3 @@ export function buildInstallmentPreview(startDateStr, termMonths, frequency, ins
   }
   return rows;
 }
-

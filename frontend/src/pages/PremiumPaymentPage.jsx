@@ -38,8 +38,8 @@ function roundCurrency(value) {
 
 function getProjectedInstallmentAmounts(inst, paymentDate) {
   const existingPenalty = Number(inst.penaltyAmount || 0);
-  const scheduled = Number(inst.scheduledAmount || 0);
-  const paid = Number(inst.paidAmount || 0);
+  const scheduled = Number(inst.premiumAmount || 0);
+  const paid = Number(inst.amountPaid || 0);
   const baseOutstanding = Number(inst.outstandingAmount || 0);
   const effectiveRefDate = paymentDate || getTodayLocalIso();
 
@@ -415,8 +415,8 @@ export default function PremiumPaymentPage() {
     e.preventDefault();
     setError('');
 
-    if (policyDetails?.policyStatus === 'CANCELLED') {
-      const msg = 'Cannot process premium payments for a cancelled policy.';
+    if (policyDetails?.policyStatus === 'LAPSED') {
+      const msg = 'Cannot process premium payments for a lapsed policy.';
       setError(msg);
       toast.error(msg);
       return;
@@ -521,7 +521,7 @@ export default function PremiumPaymentPage() {
     }
   };
 
-  const isPolicyCancelled = policyDetails?.policyStatus === 'CANCELLED';
+  const isPolicyCancelled = policyDetails?.policyStatus === 'LAPSED';
 
   return (
     <AnimatedPage>
@@ -616,26 +616,18 @@ export default function PremiumPaymentPage() {
                   Policy Overview · <span className="id-code">{policyDetails.policyNumber}</span>
                 </h2>
                 <p className="section-subtitle">
-                  {policyDetails.customerName} · {policyDetails.policyName} · {formatTerm(policyDetails.termMonths)}
+                  {policyDetails.customerName} · {policyDetails.policyName} · {formatTerm(policyDetails.policyTermYears)}
                 </p>
               </div>
-              <StatusBadge value={policyDetails.policyStatus} />
+              <StatusBadge value={policyDetails.fullyPaid ? 'FULLY_PAID' : policyDetails.policyStatus} />
             </div>
-
-            {policyDetails.customized && (
-              <div className="alert alert-info" style={{ marginBottom: '1rem' }}>
-                <div className="alert-content" style={{ fontSize: '0.84rem' }}>
-                  <strong>Custom Plan:</strong> {policyDetails.customizationSummary}
-                </div>
-              </div>
-            )}
 
             <div className="stats-grid" style={{ marginBottom: 0 }}>
               <div className="stat-card">
                 <div className="stat-label">Coverage Term</div>
                 <div style={{ fontSize: '0.9rem', marginTop: '0.15rem' }} className="tabular-nums">
-                  <div><strong>Start:</strong> {policyDetails.startDate}</div>
-                  <div><strong>Maturity:</strong> {policyDetails.maturityDate}</div>
+                  <div><strong>Start:</strong> {policyDetails.policyStartDate}</div>
+                  <div><strong>Maturity:</strong> {policyDetails.policyMaturityDate}</div>
                 </div>
               </div>
 
@@ -877,7 +869,7 @@ export default function PremiumPaymentPage() {
                               </small>
                             )}
                           </td>
-                          <td className="tabular-nums">{formatCurrency(inst.scheduledAmount)}</td>
+                          <td className="tabular-nums">{formatCurrency(inst.premiumAmount)}</td>
                           <td className="tabular-nums">
                             <span
                               style={{
@@ -893,7 +885,7 @@ export default function PremiumPaymentPage() {
                               </div>
                             )}
                           </td>
-                          <td className="tabular-nums">{formatCurrency(inst.paidAmount)}</td>
+                          <td className="tabular-nums">{formatCurrency(inst.amountPaid)}</td>
                           <td className="tabular-nums"><strong>{formatCurrency(effectiveOutstanding)}</strong></td>
                           <td>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem', alignItems: 'flex-start' }}>
@@ -944,7 +936,7 @@ export default function PremiumPaymentPage() {
                               )
                             ) : (
                               <span style={{ color: 'var(--text-muted)', fontSize: '0.84rem' }}>
-                                {isPolicyCancelled ? 'Cancelled' : 'Settled'}
+                                {isPolicyCancelled ? 'Lapsed' : 'Settled'}
                               </span>
                             )}
                           </td>
@@ -1129,23 +1121,25 @@ export default function PremiumPaymentPage() {
                 <table>
                   <thead>
                     <tr>
+                      <th>Receipt #</th>
                       <th>Transaction Reference</th>
                       <th>Installment</th>
                       <th>Payment Date</th>
-                      <th>Amount Paid</th>
-                      <th>Penalty Assessed</th>
+                      <th>Premium Paid</th>
+                      <th>Penalty Paid</th>
                       <th>Channel</th>
                     </tr>
                   </thead>
                   <tbody>
                     {policyDetails.paymentHistory.map((tx) => (
                       <tr key={tx.paymentId}>
+                        <td><span className="id-code">{tx.receiptNumber}</span></td>
                         <td><span className="id-code">{tx.transactionReference}</span></td>
                         <td className="tabular-nums">#{tx.installmentNumber}</td>
                         <td className="tabular-nums">{tx.paymentDate}</td>
-                        <td className="tabular-nums"><strong>{formatCurrency(tx.amountPaid)}</strong></td>
-                        <td className="tabular-nums">{formatCurrency(tx.penaltyAmount)}</td>
-                        <td><span className="badge badge-neutral">{tx.paymentMethod.replace(/_/g, ' ')}</span></td>
+                        <td className="tabular-nums"><strong>{formatCurrency(tx.premiumPaid)}</strong></td>
+                        <td className="tabular-nums">{formatCurrency(tx.penaltyPaid)}</td>
+                        <td><span className="badge badge-neutral">{(tx.paymentMethod || 'ONLINE').replace(/_/g, ' ')}</span></td>
                       </tr>
                     ))}
                   </tbody>
@@ -1333,6 +1327,7 @@ export default function PremiumPaymentPage() {
                 <table>
                   <thead>
                     <tr>
+                      <th>Receipt #</th>
                       <th>Transaction Ref</th>
                       <th>Installment</th>
                       <th>Amount</th>
@@ -1342,9 +1337,12 @@ export default function PremiumPaymentPage() {
                   <tbody>
                     {receiptData.transactions.map((tx) => (
                       <tr key={tx.paymentId || tx.transactionReference}>
+                        <td><span className="id-code">{tx.receiptNumber}</span></td>
                         <td><span className="id-code">{tx.transactionReference}</span></td>
                         <td className="tabular-nums">#{tx.installmentNumber}</td>
-                        <td className="tabular-nums">{formatCurrency(tx.amountPaid)}</td>
+                        <td className="tabular-nums">
+                          {formatCurrency(Number(tx.premiumPaid || 0) + Number(tx.penaltyPaid || 0))}
+                        </td>
                         <td>{tx.paymentMethod?.replace(/_/g, ' ')}</td>
                       </tr>
                     ))}

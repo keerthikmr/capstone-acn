@@ -12,7 +12,8 @@ export default function PolicyDetailModal({
 }) {
   if (!policy) return null;
 
-  const isCancelled = policy.status === 'CANCELLED';
+  const statusValue = policy.policyStatus || policy.status;
+  const isLapsed = statusValue === 'LAPSED';
 
   return (
     <Modal
@@ -26,13 +27,13 @@ export default function PolicyDetailModal({
         </span>
       }
       subtitle={`${policy.policyName} · Holder: ${policy.customerName}`}
-      headerBadge={<StatusBadge value={policy.status} />}
+      headerBadge={<StatusBadge value={policy.fullyPaid ? 'FULLY_PAID' : statusValue} />}
       footer={
         <>
           <button type="button" className="btn btn-secondary" onClick={onClose}>
             Close
           </button>
-          {!isCancelled && onFileClaim && (
+          {!isLapsed && onFileClaim && (
             <button
               type="button"
               className="btn btn-secondary"
@@ -45,7 +46,7 @@ export default function PolicyDetailModal({
               <span>File Claim</span>
             </button>
           )}
-          {!isCancelled && onManagePayments && (
+          {!isLapsed && onManagePayments && (
             <button
               type="button"
               className="btn btn-primary"
@@ -79,13 +80,13 @@ export default function PolicyDetailModal({
           <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>Coverage Period</span>
           <strong style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
             <Calendar size={13} color="var(--brand-primary)" />
-            {policy.startDate} → {policy.maturityDate}
+            {policy.policyStartDate} → {policy.policyMaturityDate}
           </strong>
         </div>
         <div>
           <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>Term &amp; Mode</span>
           <strong>
-            {policy.termMonths ? formatTerm(policy.termMonths) : 'Active Contract'}
+            {policy.policyTermYears ? formatTerm(policy.policyTermYears) : 'Active Contract'}
             {policy.premiumFrequency ? ` · ${formatFrequency(policy.premiumFrequency)}` : ''}
           </strong>
         </div>

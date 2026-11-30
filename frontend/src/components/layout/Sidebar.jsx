@@ -136,12 +136,10 @@ export default function Sidebar({
         <div className="sidebar-footer">
           {user && (
             <div className="sidebar-user-card">
-              <div className="avatar-circle">{getInitials(user.fullName)}</div>
+              <div className="avatar-circle">{getInitials(user.customerName)}</div>
               <div className="sidebar-footer-meta" style={{ minWidth: 0, flex: 1 }}>
-                <div className="sidebar-user-name">{user.fullName}</div>
-                <div className="sidebar-user-role">
-                  {user.role === 'ADMIN' ? 'Operations Admin' : 'Policyholder'}
-                </div>
+                <div className="sidebar-user-name">{user.customerName}</div>
+                <div className="sidebar-user-role">Policyholder</div>
               </div>
             </div>
           )}

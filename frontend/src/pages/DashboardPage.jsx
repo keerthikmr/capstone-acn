@@ -128,7 +128,7 @@ export default function DashboardPage() {
   );
 
   const activePolicies = useMemo(
-    () => policies.filter((p) => p.status !== 'CANCELLED'),
+    () => policies.filter((p) => (p.policyStatus || p.status) !== 'LAPSED'),
     [policies]
   );
 
@@ -143,9 +143,16 @@ export default function DashboardPage() {
   );
 
   const nextMaturityPolicy = useMemo(() => {
-    const dated = activePolicies.filter((p) => p.maturityDate).sort((a, b) => a.maturityDate.localeCompare(b.maturityDate));
+    const dated = activePolicies
+      .filter((p) => p.policyMaturityDate)
+      .sort((a, b) => a.policyMaturityDate.localeCompare(b.policyMaturityDate));
     return dated[0] || null;
   }, [activePolicies]);
+
+  const productCategories = useMemo(() => {
+    const types = Array.from(new Set(availableProducts.map((p) => p.policyType).filter(Boolean)));
+    return ['ALL', ...types];
+  }, [availableProducts]);
 
   const filteredTimelineItems = useMemo(
     () =>
@@ -180,7 +187,7 @@ export default function DashboardPage() {
     <AnimatedPage>
       <div className="page-header">
         <div>
-          <h1>Welcome back, {user?.fullName}</h1>
+          <h1>Welcome back, {user?.customerName}</h1>
           <p>
             Monitor active coverage, upcoming installment obligations, claim status, and eligible plans.
           </p>
@@ -278,7 +285,7 @@ export default function DashboardPage() {
             </div>
             <span className="stat-meta">
               {nextMaturityPolicy
-                ? `Next maturity: ${nextMaturityPolicy.maturityDate}`
+                ? `Next maturity: ${nextMaturityPolicy.policyMaturityDate}`
                 : `${policies.length} registered contract(s)`}
             </span>
           </motion.div>
@@ -563,7 +570,7 @@ export default function DashboardPage() {
                           </div>
                         </div>
                       </div>
-                      <StatusBadge value={policy.status} />
+                      <StatusBadge value={policy.fullyPaid ? 'FULLY_PAID' : policy.policyStatus} />
                     </div>
 
                     <div style={{ fontWeight: 700, fontSize: '1.02rem', color: 'var(--text-primary)' }}>
@@ -583,11 +590,11 @@ export default function DashboardPage() {
                       </div>
                       <div>
                         <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>Term</span>
-                        <strong>{formatTerm(policy.termMonths)}</strong>
+                        <strong>{formatTerm(policy.policyTermYears)}</strong>
                       </div>
                       <div>
                         <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>Maturity</span>
-                        <strong className="tabular-nums">{policy.maturityDate}</strong>
+                        <strong className="tabular-nums">{policy.policyMaturityDate}</strong>
                       </div>
                     </div>
 
@@ -651,15 +658,15 @@ export default function DashboardPage() {
                     <td><strong>{policy.policyName}</strong></td>
                     <td><StatusBadge value={policy.policyType} /></td>
                     <td>
-                      <div>{formatTerm(policy.termMonths)}</div>
+                      <div>{formatTerm(policy.policyTermYears)}</div>
                       <small style={{ color: 'var(--text-muted)' }}>{formatFrequency(policy.premiumFrequency)}</small>
                     </td>
                     <td className="tabular-nums">
-                      {policy.startDate} → {policy.maturityDate}
+                      {policy.policyStartDate} → {policy.policyMaturityDate}
                     </td>
                     <td className="tabular-nums"><strong>{formatCurrency(policy.premiumAmount)}</strong></td>
                     <td className="tabular-nums"><strong>{formatCurrency(policy.sumInsured)}</strong></td>
-                    <td><StatusBadge value={policy.status} /></td>
+                    <td><StatusBadge value={policy.fullyPaid ? 'FULLY_PAID' : policy.policyStatus} /></td>
                     <td>
                       <div className="actions-row" style={{ marginTop: 0, gap: '0.35rem' }}>
                         <button
@@ -728,7 +735,7 @@ export default function DashboardPage() {
               <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-secondary)', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
                 <Filter size={13} /> Category:
               </span>
-              {['ALL', 'TERM', 'HEALTH', 'SAVINGS'].map((type) => (
+              {productCategories.map((type) => (
                 <button
                   key={type}
                   type="button"
@@ -862,7 +869,7 @@ export default function DashboardPage() {
                       </div>
                       <div>
                         <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>Term</span>
-                        <strong>{formatTerm(product.termMonths)}</strong>
+                        <strong>{formatTerm(product.policyTermYears)}</strong>
                       </div>
                       <div>
                         <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>Entry Age</span>
@@ -912,7 +919,7 @@ export default function DashboardPage() {
                     <td><span className="id-code">{product.productCode}</span></td>
                     <td><strong>{product.policyName}</strong></td>
                     <td><StatusBadge value={product.policyType} /></td>
-                    <td>{formatTerm(product.termMonths)}</td>
+                    <td>{formatTerm(product.policyTermYears)}</td>
                     <td className="tabular-nums"><strong>{formatCurrency(product.sumInsured)}</strong></td>
                     <td className="tabular-nums">
                       {formatCurrency(product.premiumAmount)} / {formatFrequency(product.premiumFrequency)}

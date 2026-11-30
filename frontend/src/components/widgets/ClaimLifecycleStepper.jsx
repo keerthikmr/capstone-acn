@@ -23,8 +23,18 @@ export default function ClaimLifecycleStepper({ claim }) {
     },
     {
       label: '3. Doc Verification',
-      sub: docVerified ? 'Verified' : claim.documentStatus === 'AVAILABLE' ? 'Awaiting Check' : 'Missing',
-      state: docVerified ? 'done' : status === 'PENDING_DOCUMENTS' ? 'rejected' : 'active',
+      sub: docVerified
+        ? 'Verified'
+        : claim.documentStatus === 'REJECTED'
+          ? 'Rejected'
+          : claim.documentsAttached
+            ? 'Pending Check'
+            : 'Not Attached',
+      state: docVerified
+        ? 'done'
+        : claim.documentStatus === 'REJECTED' || status === 'PENDING_DOCUMENTS'
+          ? 'rejected'
+          : 'active',
       icon: Clock,
     },
     {

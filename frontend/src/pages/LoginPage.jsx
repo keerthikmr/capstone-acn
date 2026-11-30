@@ -1,28 +1,19 @@
 import { useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
-import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertCircle,
   ArrowRight,
-  ChevronDown,
-  ChevronUp,
   Eye,
   EyeOff,
   Lock,
   Mail,
-  UserPlus,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { extractErrorMessage } from '../api/client';
 import AuthSplitLayout from '../components/layout/AuthSplitLayout';
 
-const DEMO_ACCOUNTS = [
-  { label: 'Aarav Sharma', role: 'Customer', email: 'aarav.sharma@example.com' },
-  { label: 'Meera Iyer', role: 'Customer', email: 'meera.iyer@example.com' },
-  { label: 'Rohan Verma', role: 'New Customer', email: 'rohan.verma@example.com' },
-  { label: 'Operations Admin', role: 'Admin', email: 'ops.admin@healthdekho.com' },
-];
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function LoginPage() {
   const { isAuthenticated, login } = useAuth();
@@ -32,7 +23,6 @@ export default function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [showDemo, setShowDemo] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [fieldErrors, setFieldErrors] = useState({});
@@ -44,20 +34,29 @@ export default function LoginPage() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    const trimmedEmail = email.trim();
     const nextFieldErrors = {};
-    if (!email.trim()) nextFieldErrors.email = 'Email address is required.';
-    if (!password) nextFieldErrors.password = 'Password is required.';
+    if (!trimmedEmail) {
+      nextFieldErrors.email = 'Email address is required.';
+    } else if (!EMAIL_REGEX.test(trimmedEmail)) {
+      nextFieldErrors.email = 'Please enter a valid email address.';
+    }
+    if (!password) {
+      nextFieldErrors.password = 'Password is required.';
+    }
     setFieldErrors(nextFieldErrors);
 
     if (Object.keys(nextFieldErrors).length > 0) {
-      setError('Please enter both your email address and password.');
+      setError(
+        nextFieldErrors.email || nextFieldErrors.password || 'Please enter a valid email address and password.'
+      );
       return;
     }
 
     setSubmitting(true);
     try {
-      const customer = await login(email.trim(), password);
-      toast.success(`Welcome back, ${customer.fullName}!`, 'Signed In');
+      const customer = await login(trimmedEmail, password);
+      toast.success(`Welcome back, ${customer.customerName}!`, 'Signed In');
       navigate('/dashboard', { replace: true });
     } catch (err) {
       const msg = extractErrorMessage(err, 'Invalid email or password.');
@@ -68,20 +67,12 @@ export default function LoginPage() {
     }
   };
 
-  const fillDemo = (demoEmail, label) => {
-    setEmail(demoEmail);
-    setPassword('Password@123');
-    setError('');
-    setFieldErrors({});
-    toast.info(`Credentials filled for ${label}. Click Sign In to continue.`, 'Demo Account Ready');
-  };
-
   return (
     <AuthSplitLayout>
       <div style={{ marginBottom: '1.4rem' }}>
         <h2 style={{ margin: '0 0 0.35rem', fontSize: '1.5rem', fontWeight: 800 }}>Sign in to your account</h2>
         <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
-          Enter your registered email and password to access your portal.
+          Enter your email address and portal password to access your HealthDekho account.
         </p>
       </div>
 
@@ -157,82 +148,6 @@ export default function LoginPage() {
           {!submitting && <ArrowRight size={17} />}
         </button>
       </form>
-
-      <div
-        style={{
-          marginTop: '1.25rem',
-          paddingTop: '1rem',
-          borderTop: '1px solid var(--border-subtle)',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '0.55rem',
-          alignItems: 'center',
-        }}
-      >
-        <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
-          New to HealthDekho IMS?
-        </span>
-        <button
-          type="button"
-          className="btn btn-secondary"
-          style={{ width: '100%' }}
-          onClick={() => navigate('/signup')}
-        >
-          <UserPlus size={16} />
-          <span>Create New Account</span>
-        </button>
-      </div>
-
-      <div style={{ marginTop: '1rem', paddingTop: '0.85rem', borderTop: '1px solid var(--border-subtle)' }}>
-        <button
-          type="button"
-          className="btn btn-ghost btn-sm"
-          style={{ width: '100%', justifyContent: 'space-between', padding: '0.45rem 0.6rem' }}
-          onClick={() => setShowDemo((prev) => !prev)}
-          aria-expanded={showDemo}
-        >
-          <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-            Demo Sandbox Accounts
-          </span>
-          {showDemo ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-        </button>
-
-        <AnimatePresence>
-          {showDemo && (
-            <motion.div
-              initial={{ height: 0, opacity: 0 }}
-              animate={{ height: 'auto', opacity: 1 }}
-              exit={{ height: 0, opacity: 0 }}
-              transition={{ duration: 0.18 }}
-              style={{ overflow: 'hidden' }}
-            >
-              <div style={{ paddingTop: '0.65rem' }}>
-                <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '0.5rem' }}>
-                  Click a profile to autofill credentials (password: <code className="id-code">Password@123</code>):
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '0.45rem' }}>
-                  {DEMO_ACCOUNTS.map((acct) => (
-                    <button
-                      key={acct.email}
-                      type="button"
-                      className="option-card"
-                      style={{ padding: '0.55rem 0.7rem' }}
-                      onClick={() => fillDemo(acct.email, acct.label)}
-                    >
-                      <span className="option-card-title" style={{ fontSize: '0.8rem' }}>
-                        {acct.label}
-                      </span>
-                      <span className="option-card-sub" style={{ fontSize: '0.72rem' }}>
-                        {acct.role}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </div>
     </AuthSplitLayout>
   );
 }

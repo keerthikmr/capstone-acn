@@ -4,22 +4,17 @@ import { motion } from 'framer-motion';
 import {
   AlertTriangle,
   Bot,
-  CheckCircle2,
-  Cpu,
   Eye,
   FileCheck2,
   FilePlus2,
   RefreshCw,
   RotateCcw,
   Search,
-  ShieldAlert,
   ShieldCheck,
 } from 'lucide-react';
 import apiClient, { extractErrorMessage } from '../api/client';
-import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import AnimatedPage from '../components/ui/AnimatedPage';
-import ConfirmDialog from '../components/ui/ConfirmDialog';
 import EmptyState from '../components/ui/EmptyState';
 import Modal from '../components/ui/Modal';
 import { SkeletonTable } from '../components/ui/Skeleton';
@@ -29,10 +24,8 @@ import ClaimLifecycleStepper from '../components/widgets/ClaimLifecycleStepper';
 import { formatCurrency, getTodayLocalIso } from '../utils/formatters';
 
 export default function ClaimsPage() {
-  const { user } = useAuth();
   const toast = useToast();
   const [searchParams] = useSearchParams();
-  const isAdmin = user?.role === 'ADMIN';
 
   const [ownedPolicies, setOwnedPolicies] = useState([]);
   const [showFileModal, setShowFileModal] = useState(Boolean(searchParams.get('policyNumber')));
@@ -42,7 +35,7 @@ export default function ClaimsPage() {
   const [claimDate, setClaimDate] = useState(getTodayLocalIso());
   const [claimAmount, setClaimAmount] = useState('');
   const [claimDescription, setClaimDescription] = useState('');
-  const [supportingDocumentsAvailable, setSupportingDocumentsAvailable] = useState(true);
+  const [documentsAttached, setDocumentsAttached] = useState(true);
 
   const [claimsPage, setClaimsPage] = useState(null);
   const [statusFilter, setStatusFilter] = useState('');
@@ -51,11 +44,6 @@ export default function ClaimsPage() {
   const [page, setPage] = useState(0);
 
   const [selectedClaim, setSelectedClaim] = useState(null);
-  const [docStatusInput, setDocStatusInput] = useState('AVAILABLE');
-  const [docVerifiedInput, setDocVerifiedInput] = useState(false);
-  const [decisionStatus, setDecisionStatus] = useState('APPROVED');
-  const [decisionReasons, setDecisionReasons] = useState('');
-  const [confirmDecisionOpen, setConfirmDecisionOpen] = useState(false);
 
   const [loadingList, setLoadingList] = useState(true);
   const [submittingClaim, setSubmittingClaim] = useState(false);
@@ -88,20 +76,11 @@ export default function ClaimsPage() {
     }
   };
 
-  const syncSelectedClaim = (detail) => {
-    setSelectedClaim(detail);
-    setDocStatusInput(detail.documentStatus || 'AVAILABLE');
-    setDocVerifiedInput(Boolean(detail.documentVerified));
-    const eligible = Boolean(detail.latestAssessment?.deterministicEligible);
-    setDecisionStatus(eligible ? 'APPROVED' : 'REJECTED');
-    setDecisionReasons('');
-  };
-
   const loadClaimDetail = async (claimNumber) => {
     setLoadingDetail(true);
     try {
       const res = await apiClient.get(`/claims/${encodeURIComponent(claimNumber)}`);
-      syncSelectedClaim(res.data);
+      setSelectedClaim(res.data);
     } catch (err) {
       toast.error(extractErrorMessage(err, 'Unable to load claim details.'));
     } finally {
@@ -122,8 +101,8 @@ export default function ClaimsPage() {
         policyName: res.data.policyName,
         customerId: res.data.customerId,
         customerName: res.data.customerName,
-        startDate: res.data.startDate,
-        maturityDate: res.data.maturityDate,
+        policyStartDate: res.data.policyStartDate,
+        policyMaturityDate: res.data.policyMaturityDate,
       });
     } catch {
       setLookedUpPolicy(null);
@@ -198,7 +177,7 @@ export default function ClaimsPage() {
         claimDate,
         claimAmount: Number(claimAmount),
         claimDescription: claimDescription.trim(),
-        supportingDocumentsAvailable,
+        documentsAttached,
       });
       toast.success(
         `Claim ${res.data.claimNumber} submitted (${res.data.claimStatus.replace(/_/g, ' ')}).`,
@@ -207,7 +186,7 @@ export default function ClaimsPage() {
       setClaimAmount('');
       setClaimDescription('');
       setShowFileModal(false);
-      syncSelectedClaim(res.data);
+      setSelectedClaim(res.data);
       await loadClaims(0);
     } catch (err) {
       const msg = extractErrorMessage(err, 'Failed to submit insurance claim.');
@@ -225,7 +204,7 @@ export default function ClaimsPage() {
       const res = await apiClient.post(
         `/claims/${encodeURIComponent(selectedClaim.claimNumber)}/assess`
       );
-      syncSelectedClaim(res.data);
+      setSelectedClaim(res.data);
       toast.success(`Re-ran compliance and AI assessment for ${res.data.claimNumber}.`, 'Assessment Updated');
       await loadClaims(page);
     } catch (err) {
@@ -235,66 +214,7 @@ export default function ClaimsPage() {
     }
   };
 
-  const handleUpdateDocuments = async (e) => {
-    e.preventDefault();
-    if (!selectedClaim) return;
-    setProcessingAction(true);
-    try {
-      const res = await apiClient.patch(
-        `/claims/${encodeURIComponent(selectedClaim.claimNumber)}/documents`,
-        {
-          documentStatus: docStatusInput,
-          documentVerified: docStatusInput === 'AVAILABLE' ? docVerifiedInput : false,
-        }
-      );
-      syncSelectedClaim(res.data);
-      toast.success(`Updated document verification for ${res.data.claimNumber}.`, 'Documents Updated');
-      await loadClaims(page);
-    } catch (err) {
-      toast.error(extractErrorMessage(err, 'Unable to update supporting document verification.'));
-    } finally {
-      setProcessingAction(false);
-    }
-  };
-
-  const executeRecordDecision = async () => {
-    if (!selectedClaim) return;
-    setProcessingAction(true);
-    try {
-      const res = await apiClient.post(
-        `/claims/${encodeURIComponent(selectedClaim.claimNumber)}/decision`,
-        {
-          finalStatus: decisionStatus,
-          decisionReasons: decisionReasons.trim(),
-        }
-      );
-      setConfirmDecisionOpen(false);
-      syncSelectedClaim(res.data);
-      toast.success(
-        `Recorded decision ${res.data.claimStatus.replace(/_/g, ' ')} for ${res.data.claimNumber}.`,
-        'Decision Recorded'
-      );
-      await loadClaims(page);
-    } catch (err) {
-      toast.error(extractErrorMessage(err, 'Unable to record claim decision.'));
-    } finally {
-      setProcessingAction(false);
-    }
-  };
-
-  const handleDecisionFormSubmit = (e) => {
-    e.preventDefault();
-    if (!selectedClaim) return;
-    if (decisionStatus === 'APPROVED' || decisionStatus === 'REJECTED') {
-      setConfirmDecisionOpen(true);
-    } else {
-      executeRecordDecision();
-    }
-  };
-
   const latestAssessment = selectedClaim?.latestAssessment;
-  const isApproved = selectedClaim?.claimStatus === 'APPROVED';
-  const approvalAllowed = Boolean(latestAssessment?.deterministicEligible);
 
   const claimSumRatio =
     selectedClaim && Number(selectedClaim.sumInsured) > 0
@@ -305,17 +225,17 @@ export default function ClaimsPage() {
     <AnimatedPage>
       <div className="page-header">
         <div>
-          <h1>Claims &amp; Compliance Adjudication</h1>
+          <h1>Claims &amp; Compliance Showcase</h1>
           <p>
-            Submit claims, review authoritative compliance gates alongside Spring AI advisory assessments, and manage
-            controlled approvals.
+            Submit claims and inspect deterministic policy/premium compliance checks alongside Spring AI advisory
+            assessments.
           </p>
         </div>
         <div className="actions-row" style={{ marginTop: 0 }}>
           <button
             type="button"
             className="btn btn-primary"
-            disabled={!isAdmin && ownedPolicies.length === 0}
+            disabled={ownedPolicies.length === 0}
             onClick={() => {
               setModalError('');
               setShowFileModal(true);
@@ -334,7 +254,7 @@ export default function ClaimsPage() {
         </div>
       )}
 
-      {!isAdmin && ownedPolicies.length === 0 && (
+      {ownedPolicies.length === 0 && (
         <div className="alert alert-info">
           <div className="alert-content">
             Register an active insurance policy first before submitting a claim.
@@ -436,7 +356,7 @@ export default function ClaimsPage() {
             title="No claims match the current filter"
             description="Submit a new insurance claim or clear the status/identifier filters above."
             action={
-              (isAdmin || ownedPolicies.length > 0) && (
+              ownedPolicies.length > 0 && (
                 <button
                   type="button"
                   className="btn btn-primary btn-sm"
@@ -460,6 +380,7 @@ export default function ClaimsPage() {
                     <th>Claim Date</th>
                     <th>Amount</th>
                     <th>Documents</th>
+                    <th>Compliance</th>
                     <th>Status</th>
                     <th>Action</th>
                   </tr>
@@ -481,12 +402,8 @@ export default function ClaimsPage() {
                       </td>
                       <td className="tabular-nums">{row.claimDate}</td>
                       <td className="tabular-nums"><strong>{formatCurrency(row.claimAmount)}</strong></td>
-                      <td>
-                        <div style={{ display: 'flex', gap: '0.3rem', flexWrap: 'wrap' }}>
-                          <StatusBadge value={row.documentStatus} />
-                          <StatusBadge value={row.documentVerified ? 'VERIFIED' : 'UNVERIFIED'} />
-                        </div>
-                      </td>
+                      <td><StatusBadge value={row.documentStatus} /></td>
+                      <td><StatusBadge value={row.premiumComplianceStatus} /></td>
                       <td><StatusBadge value={row.claimStatus} /></td>
                       <td>
                         <button
@@ -525,7 +442,7 @@ export default function ClaimsPage() {
                     </div>
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
-                    <StatusBadge value={row.documentVerified ? 'VERIFIED' : 'UNVERIFIED'} />
+                    <StatusBadge value={row.documentStatus} />
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm"
@@ -580,7 +497,7 @@ export default function ClaimsPage() {
             <span>Register New Insurance Claim</span>
           </span>
         }
-        subtitle="Claim Identifier (CLM-YYYY-XXXX) is auto-generated and immediately evaluated against policy compliance rules."
+        subtitle="Claim Identifier is auto-generated and immediately evaluated against policy compliance rules."
         footer={
           <>
             <button
@@ -595,7 +512,7 @@ export default function ClaimsPage() {
               type="submit"
               form="file-claim-modal-form"
               className="btn btn-primary"
-              disabled={submittingClaim || (!isAdmin && ownedPolicies.length === 0)}
+              disabled={submittingClaim || ownedPolicies.length === 0}
             >
               {submittingClaim ? 'Submitting & Assessing...' : 'Submit Claim'}
             </button>
@@ -612,7 +529,7 @@ export default function ClaimsPage() {
           <div className="form-grid">
             <div className="form-field">
               <label htmlFor="claim-policy-number">Policy Identifier *</label>
-              {!isAdmin && ownedPolicies.length > 0 ? (
+              {ownedPolicies.length > 0 ? (
                 <select
                   id="claim-policy-number"
                   value={policyNumber}
@@ -625,22 +542,13 @@ export default function ClaimsPage() {
                   ))}
                 </select>
               ) : (
-                <div style={{ display: 'flex', gap: '0.45rem' }}>
-                  <input
-                    id="claim-policy-number"
-                    type="text"
-                    placeholder="e.g., HDP-2026-0002"
-                    value={policyNumber}
-                    onChange={(e) => setPolicyNumber(e.target.value)}
-                  />
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => lookupPolicyDetails(policyNumber)}
-                  >
-                    Lookup
-                  </button>
-                </div>
+                <input
+                  id="claim-policy-number"
+                  type="text"
+                  placeholder="e.g., HDK-2026-1001"
+                  value={policyNumber}
+                  onChange={(e) => setPolicyNumber(e.target.value)}
+                />
               )}
             </div>
 
@@ -652,8 +560,8 @@ export default function ClaimsPage() {
                 readOnly
                 value={
                   activePolicyMeta
-                    ? `#${activePolicyMeta.customerId} — ${activePolicyMeta.customerName}`
-                    : 'Select or lookup a policy'
+                    ? `${activePolicyMeta.customerName}`
+                    : 'Select a policy'
                 }
               />
             </div>
@@ -675,15 +583,15 @@ export default function ClaimsPage() {
                 type="number"
                 min="0.01"
                 step="0.01"
-                placeholder="e.g., 85000.00"
+                placeholder="e.g., 25000.00"
                 className={amountExceedsSumInsured ? 'field-invalid' : ''}
                 value={claimAmount}
                 onChange={(e) => setClaimAmount(e.target.value)}
               />
               {selectedOwnedPolicy && (
                 <small className="field-hint-text tabular-nums">
-                  Sum Insured: {formatCurrency(selectedOwnedPolicy.sumInsured)} ({selectedOwnedPolicy.startDate} to{' '}
-                  {selectedOwnedPolicy.maturityDate})
+                  Sum Insured: {formatCurrency(selectedOwnedPolicy.sumInsured)} ({selectedOwnedPolicy.policyStartDate} to{' '}
+                  {selectedOwnedPolicy.policyMaturityDate})
                 </small>
               )}
               {amountExceedsSumInsured && (
@@ -710,20 +618,20 @@ export default function ClaimsPage() {
                 <input
                   id="claim-docs-available"
                   type="checkbox"
-                  checked={supportingDocumentsAvailable}
-                  onChange={(e) => setSupportingDocumentsAvailable(e.target.checked)}
+                  checked={documentsAttached}
+                  onChange={(e) => setDocumentsAttached(e.target.checked)}
                 />
-                <span>Supporting Documents Available</span>
+                <span>Supporting Documents Attached</span>
               </label>
               <small className="field-hint-text">
-                Document availability and operations verification status are tracked for adjudication.
+                Document attachment and verification status are tracked in the claims registry.
               </small>
             </div>
           </div>
         </form>
       </Modal>
 
-      {/* Slide-Over Claim Assessment & Adjudication Drawer */}
+      {/* Slide-Over Claim Assessment Drawer */}
       <SlideOverDrawer
         open={Boolean(selectedClaim || loadingDetail)}
         onClose={() => setSelectedClaim(null)}
@@ -787,7 +695,9 @@ export default function ClaimsPage() {
                   <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>Documents</span>
                   <div style={{ display: 'flex', gap: '0.3rem', flexWrap: 'wrap', marginTop: '0.2rem' }}>
                     <StatusBadge value={selectedClaim.documentStatus} />
-                    <StatusBadge value={selectedClaim.documentVerified ? 'VERIFIED' : 'UNVERIFIED'} />
+                    <span className="badge badge-neutral">
+                      {selectedClaim.documentsAttached ? 'Attached' : 'Not Attached'}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -819,7 +729,6 @@ export default function ClaimsPage() {
                 </p>
               </div>
 
-              {/* Authoritative Deterministic Business Rules */}
               <div className="panel-deterministic">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.7rem', gap: '0.5rem', flexWrap: 'wrap' }}>
                   <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.96rem' }}>
@@ -837,7 +746,7 @@ export default function ClaimsPage() {
                       </div>
                       <div className="compliance-row">
                         <span>Premium Compliance (Due &le; Claim Date)</span>
-                        <StatusBadge value={latestAssessment.premiumCompliance} />
+                        <StatusBadge value={selectedClaim.premiumComplianceStatus} />
                       </div>
                       <div className="compliance-row">
                         <span>Payment Default Check</span>
@@ -845,7 +754,7 @@ export default function ClaimsPage() {
                       </div>
                       <div className="compliance-row">
                         <span>Document Verification Gate</span>
-                        <StatusBadge value={latestAssessment.documentVerified ? 'VERIFIED' : 'UNVERIFIED'} />
+                        <StatusBadge value={selectedClaim.documentStatus} />
                       </div>
                       <div className="compliance-row">
                         <span>Eligible for Approval</span>
@@ -861,29 +770,18 @@ export default function ClaimsPage() {
                 )}
               </div>
 
-              {/* Spring AI Advisory Summary */}
               <div className="panel-ai-advisory">
                 <div className="card-header" style={{ marginBottom: '0.55rem' }}>
                   <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.96rem' }}>
                     <Bot size={17} color="var(--ai-accent)" />
                     <span>Spring AI Advisory Summary</span>
                   </h3>
-                  {latestAssessment && (
-                    <span className={`badge ${latestAssessment.aiFallbackUsed ? 'badge-warning' : 'badge-ai'}`}>
-                      <Cpu size={12} />
-                      <span>{latestAssessment.aiFallbackUsed ? 'Deterministic Fallback' : 'Live AI Tool-Calling'}</span>
-                    </span>
-                  )}
                 </div>
-                {latestAssessment ? (
+                {selectedClaim.aiAssessmentSummary ? (
                   <>
                     <p style={{ marginTop: 0, fontSize: '0.88rem', color: 'var(--text-primary)' }}>
-                      {latestAssessment.aiSummary}
+                      {selectedClaim.aiAssessmentSummary}
                     </p>
-                    <small style={{ color: 'var(--text-secondary)', display: 'block' }}>
-                      Model: <span className="id-code">{latestAssessment.modelName}</span> ({latestAssessment.modelVersion} /{' '}
-                      {latestAssessment.promptVersion})
-                    </small>
                     <div style={{ marginTop: '0.6rem', fontSize: '0.8rem', color: 'var(--ai-accent)', fontWeight: 600 }}>
                       Advisory only: AI summaries never override deterministic business-rule approval gates.
                     </div>
@@ -893,130 +791,28 @@ export default function ClaimsPage() {
                 )}
               </div>
 
-              {isAdmin && (
-                <>
-                  <form className="sub-panel" onSubmit={handleUpdateDocuments}>
-                    <h3>Operations: Document Verification</h3>
-                    <div className="form-grid">
-                      <div className="form-field">
-                        <label htmlFor="doc-status-select">Document Availability</label>
-                        <select
-                          id="doc-status-select"
-                          value={docStatusInput}
-                          disabled={isApproved || processingAction}
-                          onChange={(e) => {
-                            const next = e.target.value;
-                            setDocStatusInput(next);
-                            if (next !== 'AVAILABLE') {
-                              setDocVerifiedInput(false);
-                            }
-                          }}
-                        >
-                          <option value="AVAILABLE">AVAILABLE</option>
-                          <option value="NOT_AVAILABLE">NOT AVAILABLE</option>
-                        </select>
-                      </div>
-                      <div className="form-field" style={{ justifyContent: 'center' }}>
-                        <label className="checkbox-field" htmlFor="doc-verified-checkbox">
-                          <input
-                            id="doc-verified-checkbox"
-                            type="checkbox"
-                            checked={docVerifiedInput}
-                            disabled={isApproved || docStatusInput !== 'AVAILABLE' || processingAction}
-                            onChange={(e) => setDocVerifiedInput(e.target.checked)}
-                          />
-                          <span>Supporting Documents Verified</span>
-                        </label>
-                      </div>
+              {(selectedClaim.decisionReason || selectedClaim.approverId) && (
+                <div className="sub-panel">
+                  <h3>Recorded Claim Decision</h3>
+                  <div style={{ display: 'grid', gap: '0.45rem', fontSize: '0.86rem' }}>
+                    <div>
+                      <strong>Status:</strong> <StatusBadge value={selectedClaim.claimStatus} />
                     </div>
-                    <div className="actions-row">
-                      <button
-                        type="submit"
-                        className="btn btn-secondary btn-sm"
-                        disabled={isApproved || processingAction}
-                      >
-                        Save Document Status &amp; Re-assess
-                      </button>
-                    </div>
-                  </form>
-
-                  <form className="sub-panel" onSubmit={handleDecisionFormSubmit}>
-                    <h3>Operations: Final Claim Decision</h3>
-                    {!approvalAllowed && (
-                      <div className="alert alert-error" style={{ fontSize: '0.82rem' }}>
-                        <ShieldAlert size={16} />
-                        <div className="alert-content">
-                          Approval is locked because one or more mandatory deterministic checks failed.
-                        </div>
+                    {selectedClaim.decisionReason && (
+                      <div>
+                        <strong>Reason:</strong> {selectedClaim.decisionReason}
                       </div>
                     )}
-                    <div className="form-grid">
-                      <div className="form-field">
-                        <label htmlFor="decision-status-select">Final Claim Status</label>
-                        <select
-                          id="decision-status-select"
-                          value={decisionStatus}
-                          disabled={processingAction}
-                          onChange={(e) => setDecisionStatus(e.target.value)}
-                        >
-                          <option value="APPROVED" disabled={!approvalAllowed}>
-                            APPROVED {!approvalAllowed ? '(Blocked by mandatory rules)' : ''}
-                          </option>
-                          <option value="REJECTED">REJECTED</option>
-                          <option value="PENDING_DOCUMENTS">PENDING DOCUMENTS</option>
-                          <option value="PENDING_REVIEW">PENDING REVIEW</option>
-                        </select>
+                    {selectedClaim.approverId && (
+                      <div>
+                        <strong>Approver ID:</strong> <span className="id-code">{selectedClaim.approverId}</span>
                       </div>
-                      <div className="form-field full-width">
-                        <label htmlFor="decision-reasons-input">Approval / Rejection Reasons</label>
-                        <textarea
-                          id="decision-reasons-input"
-                          rows={2}
-                          maxLength={2000}
-                          placeholder="Enter formal assessment decision rationale..."
-                          value={decisionReasons}
-                          onChange={(e) => setDecisionReasons(e.target.value)}
-                        />
+                    )}
+                    {selectedClaim.decisionTimestamp && (
+                      <div className="tabular-nums">
+                        <strong>Decision Timestamp:</strong> {new Date(selectedClaim.decisionTimestamp).toLocaleString()}
                       </div>
-                    </div>
-                    <div className="actions-row">
-                      <button
-                        type="submit"
-                        className="btn btn-primary btn-sm"
-                        disabled={processingAction || (decisionStatus === 'APPROVED' && !approvalAllowed)}
-                      >
-                        <CheckCircle2 size={14} />
-                        <span>Record Decision</span>
-                      </button>
-                    </div>
-                  </form>
-                </>
-              )}
-
-              {selectedClaim.decisions && selectedClaim.decisions.length > 0 && (
-                <div className="sub-panel">
-                  <h3>Claim Decision Audit Log</h3>
-                  <div className="table-wrap">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>Final Status</th>
-                          <th>Reasons</th>
-                          <th>User ID</th>
-                          <th>Timestamp</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {selectedClaim.decisions.map((d) => (
-                          <tr key={d.decisionId}>
-                            <td><StatusBadge value={d.finalStatus} /></td>
-                            <td>{d.decisionReasons}</td>
-                            <td><span className="id-code">{d.processingUserId}</span></td>
-                            <td className="tabular-nums">{new Date(d.decisionTimestamp).toLocaleString()}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                    )}
                   </div>
                 </div>
               )}
@@ -1024,18 +820,6 @@ export default function ClaimsPage() {
           )
         )}
       </SlideOverDrawer>
-
-      {/* Confirmation Dialog for Final Claim Decisions */}
-      <ConfirmDialog
-        open={confirmDecisionOpen}
-        onClose={() => setConfirmDecisionOpen(false)}
-        onConfirm={executeRecordDecision}
-        title={`Confirm Claim ${decisionStatus === 'APPROVED' ? 'Approval' : 'Rejection'}`}
-        message={`Record ${decisionStatus} decision for claim ${selectedClaim?.claimNumber || ''} (${formatCurrency(selectedClaim?.claimAmount || 0)})? This action updates the claim audit log.`}
-        confirmLabel={`Confirm ${decisionStatus === 'APPROVED' ? 'Approval' : 'Rejection'}`}
-        variant={decisionStatus === 'REJECTED' ? 'danger' : 'warning'}
-        loading={processingAction}
-      />
     </AnimatedPage>
   );
 }

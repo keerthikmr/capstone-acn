@@ -38,7 +38,6 @@ export default function PolicyRegistrationPage() {
   const [searchParams] = useSearchParams();
 
   const initialProductId = searchParams.get('productId') || '';
-  const recommendationItemId = searchParams.get('recommendationItemId');
 
   const [availableProducts, setAvailableProducts] = useState([]);
   const [selectedProductId, setSelectedProductId] = useState(initialProductId);
@@ -105,7 +104,7 @@ export default function PolicyRegistrationPage() {
     setConfirmation(null);
   };
 
-  const effectiveTermMonths = selectedProduct?.termMonths || 0;
+  const effectiveTermYears = selectedProduct?.policyTermYears || 0;
   const effectiveFrequency = selectedProduct?.premiumFrequency || 'YEARLY';
   const effectivePremiumAmount = Number(selectedProduct?.premiumAmount || 0);
   const effectiveSumInsured = Number(selectedProduct?.sumInsured || 0);
@@ -113,25 +112,25 @@ export default function PolicyRegistrationPage() {
     ? calculateTotalPremium(
         selectedProduct.premiumAmount,
         selectedProduct.premiumFrequency,
-        selectedProduct.termMonths
+        selectedProduct.policyTermYears
       )
     : 0;
 
   const maturityDate = useMemo(() => {
-    if (!selectedProduct || !startDate || !effectiveTermMonths) return '';
-    return calculateMaturityDate(startDate, effectiveTermMonths);
-  }, [selectedProduct, startDate, effectiveTermMonths]);
+    if (!selectedProduct || !startDate || !effectiveTermYears) return '';
+    return calculateMaturityDate(startDate, effectiveTermYears);
+  }, [selectedProduct, startDate, effectiveTermYears]);
 
   const schedulePreview = useMemo(() => {
     if (!selectedProduct || !startDate) return [];
     return buildInstallmentPreview(
       startDate,
-      effectiveTermMonths,
+      effectiveTermYears,
       effectiveFrequency,
       effectivePremiumAmount,
       8
     );
-  }, [selectedProduct, startDate, effectiveTermMonths, effectiveFrequency, effectivePremiumAmount]);
+  }, [selectedProduct, startDate, effectiveTermYears, effectiveFrequency, effectivePremiumAmount]);
 
   const entryAgeOnStartDate = useMemo(() => {
     if (!user?.dateOfBirth || !startDate) return null;
@@ -166,7 +165,7 @@ export default function PolicyRegistrationPage() {
           : `above the maximum entry age of ${maxEntryAge} years`;
       return {
         valid: false,
-        message: `${user.fullName} will be ${entryAgeOnStartDate} years old on ${startDate}, which is ${reason} for ${policyName} (eligible entry age: ${minEntryAge}–${maxEntryAge} years).`,
+        message: `${user.customerName} will be ${entryAgeOnStartDate} years old on ${startDate}, which is ${reason} for ${policyName} (eligible entry age: ${minEntryAge}–${maxEntryAge} years).`,
         eligibleAlternatives: alternatives,
       };
     }
@@ -205,7 +204,6 @@ export default function PolicyRegistrationPage() {
       const payload = {
         productId: Number(selectedProduct.productId),
         startDate,
-        recommendationItemId: recommendationItemId ? Number(recommendationItemId) : null,
       };
       const res = await apiClient.post('/policies', payload);
       setConfirmation(res.data);
@@ -277,7 +275,7 @@ export default function PolicyRegistrationPage() {
                     <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>
                       Full Name
                     </span>
-                    <strong>{user?.fullName || '—'}</strong>
+                    <strong>{user?.customerName || '—'}</strong>
                   </div>
                   <div>
                     <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>
@@ -289,7 +287,7 @@ export default function PolicyRegistrationPage() {
                     <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>
                       Contact
                     </span>
-                    <strong>{[user?.phone, user?.email].filter(Boolean).join(' · ') || '—'}</strong>
+                    <strong>{[user?.phoneNumber, user?.email].filter(Boolean).join(' · ') || '—'}</strong>
                   </div>
                 </div>
               </section>
@@ -388,7 +386,7 @@ export default function PolicyRegistrationPage() {
                                   Cover {formatCurrency(p.sumInsured)} · {formatCurrency(p.premiumAmount)} / {formatFrequency(p.premiumFrequency)}
                                 </span>
                                 <span className="option-card-sub tabular-nums">
-                                  {formatTerm(p.termMonths)} · Ages {p.minEntryAge}–{p.maxEntryAge}
+                                  {formatTerm(p.policyTermYears)} · Ages {p.minEntryAge}–{p.maxEntryAge}
                                 </span>
                               </button>
                             );
@@ -409,7 +407,7 @@ export default function PolicyRegistrationPage() {
 
                     {selectedProduct && (
                       <AgeEligibilityGauge
-                        customerName={user?.fullName}
+                        customerName={user?.customerName}
                         startDate={startDate}
                         age={entryAgeOnStartDate}
                         minEntryAge={selectedProduct.minEntryAge}
@@ -430,7 +428,7 @@ export default function PolicyRegistrationPage() {
               customer={user}
               startDate={startDate}
               maturityDate={maturityDate}
-              effectiveTermMonths={effectiveTermMonths}
+              effectiveTermYears={effectiveTermYears}
               effectiveFrequency={effectiveFrequency}
               effectivePremiumAmount={effectivePremiumAmount}
               effectiveSumInsured={effectiveSumInsured}
@@ -544,11 +542,11 @@ export default function PolicyRegistrationPage() {
               </div>
               <div>
                 <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>Start Date</span>
-                <strong className="tabular-nums">{confirmation.startDate}</strong>
+                <strong className="tabular-nums">{confirmation.policyStartDate}</strong>
               </div>
               <div>
                 <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>Maturity Date</span>
-                <strong className="tabular-nums">{confirmation.maturityDate}</strong>
+                <strong className="tabular-nums">{confirmation.policyMaturityDate}</strong>
               </div>
               <div>
                 <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>Installment Premium</span>

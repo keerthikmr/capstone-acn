@@ -3,35 +3,48 @@ import { motion } from 'framer-motion';
 import { formatCurrency } from '../../utils/formatters';
 
 const TYPE_META = {
+  LIFE: { label: 'Life Protection', color: 'var(--chart-term)' },
   TERM: { label: 'Term Life', color: 'var(--chart-term)' },
   HEALTH: { label: 'Health Cover', color: 'var(--chart-health)' },
+  MOTOR: { label: 'Motor Shield', color: 'var(--chart-savings)' },
   SAVINGS: { label: 'Savings & Wealth', color: 'var(--chart-savings)' },
 };
+
+const FALLBACK_COLORS = ['var(--chart-term)', 'var(--chart-health)', 'var(--chart-savings)', 'var(--brand-primary)'];
 
 export default function PortfolioMixChart({ policies = [] }) {
   const [hoveredType, setHoveredType] = useState(null);
 
   const breakdown = useMemo(() => {
-    const active = policies.filter((p) => p.status !== 'CANCELLED');
+    const active = policies.filter((p) => (p.policyStatus || p.status) !== 'LAPSED');
     const totalSum = active.reduce((acc, p) => acc + Number(p.sumInsured || 0), 0);
-    const groups = { TERM: { sum: 0, count: 0 }, HEALTH: { sum: 0, count: 0 }, SAVINGS: { sum: 0, count: 0 } };
+    const groups = {};
 
     for (const p of active) {
-      const key = TYPE_META[p.policyType] ? p.policyType : 'TERM';
+      const key = String(p.policyType || 'OTHER').toUpperCase();
+      if (!groups[key]) {
+        groups[key] = { sum: 0, count: 0 };
+      }
       groups[key].sum += Number(p.sumInsured || 0);
       groups[key].count += 1;
     }
 
     const segments = Object.entries(groups)
       .filter(([, data]) => data.count > 0)
-      .map(([type, data]) => ({
-        type,
-        label: TYPE_META[type].label,
-        color: TYPE_META[type].color,
-        sum: data.sum,
-        count: data.count,
-        pct: totalSum > 0 ? Math.round((data.sum / totalSum) * 100) : 0,
-      }));
+      .map(([type, data], idx) => {
+        const meta = TYPE_META[type] || {
+          label: type.charAt(0) + type.slice(1).toLowerCase(),
+          color: FALLBACK_COLORS[idx % FALLBACK_COLORS.length],
+        };
+        return {
+          type,
+          label: meta.label,
+          color: meta.color,
+          sum: data.sum,
+          count: data.count,
+          pct: totalSum > 0 ? Math.round((data.sum / totalSum) * 100) : 0,
+        };
+      });
 
     return { totalSum, totalCount: active.length, segments };
   }, [policies]);

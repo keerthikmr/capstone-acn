@@ -1,5 +1,6 @@
 import {
   AlertTriangle,
+  Car,
   CheckCircle2,
   Clock,
   HeartPulse,
@@ -19,11 +20,11 @@ export default function StatusBadge({ value }) {
       'ACTIVE',
       'PAID',
       'FULLY_PAID',
+      'MATURED',
       'HIGH',
       'APPROVED',
       'COMPLIANT',
       'VALID',
-      'AVAILABLE',
       'VERIFIED',
     ].includes(normalized)
   ) {
@@ -33,8 +34,10 @@ export default function StatusBadge({ value }) {
     [
       'PARTIALLY_PAID',
       'PENDING',
+      'SUBMITTED',
       'MEDIUM',
       'PENDING_REVIEW',
+      'PENDING_APPROVAL',
       'PENDING_DOCUMENTS',
       'UNVERIFIED',
       'IN_GRACE',
@@ -46,12 +49,10 @@ export default function StatusBadge({ value }) {
     [
       'OVERDUE',
       'LAPSED',
-      'CANCELLED',
       'LOW',
       'REJECTED',
       'NON_COMPLIANT',
       'INVALID',
-      'NOT_AVAILABLE',
       'DEFAULT_DETECTED',
       'PAST_GRACE',
     ].includes(normalized)
@@ -60,12 +61,15 @@ export default function StatusBadge({ value }) {
     Icon = ['PAST_GRACE', 'OVERDUE', 'DEFAULT_DETECTED'].includes(normalized)
       ? AlertTriangle
       : XCircle;
-  } else if (normalized === 'TERM') {
+  } else if (normalized === 'TERM' || normalized === 'LIFE') {
     cls = 'badge-info';
     Icon = Shield;
   } else if (normalized === 'HEALTH') {
     cls = 'badge-info';
     Icon = HeartPulse;
+  } else if (normalized === 'MOTOR') {
+    cls = 'badge-info';
+    Icon = Car;
   } else if (normalized === 'SAVINGS') {
     cls = 'badge-info';
     Icon = Landmark;

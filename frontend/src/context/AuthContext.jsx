@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import apiClient from '../api/client';
+import { encryptPasswordForAuth } from '../utils/crypto';
 
 const AuthContext = createContext(null);
 
@@ -66,13 +67,11 @@ export function AuthProvider({ children }) {
   };
 
   const login = async (email, password) => {
-    const response = await apiClient.post('/auth/login', { email, password });
-    const { token: jwt, customer } = response.data;
-    return persistAuthSession(jwt, customer);
-  };
-
-  const signup = async (payload) => {
-    const response = await apiClient.post('/auth/signup', payload);
+    const encryptedPassword = encryptPasswordForAuth(password);
+    const response = await apiClient.post('/auth/login', {
+      email,
+      password: encryptedPassword,
+    });
     const { token: jwt, customer } = response.data;
     return persistAuthSession(jwt, customer);
   };
@@ -87,24 +86,6 @@ export function AuthProvider({ children }) {
 
   const clearSessionExpiredNotice = () => setSessionExpiredNotice(false);
 
-  const updateSelfSession = (updatedCustomer, refreshedToken) => {
-    if (refreshedToken) {
-      localStorage.setItem('hd_token', refreshedToken);
-      setToken(refreshedToken);
-    }
-    setUser((prev) => {
-      const next = {
-        ...(prev || {}),
-        fullName: updatedCustomer.fullName,
-        dateOfBirth: updatedCustomer.dateOfBirth,
-        phone: updatedCustomer.phone,
-        email: updatedCustomer.email,
-      };
-      localStorage.setItem('hd_user', JSON.stringify(next));
-      return next;
-    });
-  };
-
   return (
     <AuthContext.Provider
       value={{
@@ -115,9 +96,7 @@ export function AuthProvider({ children }) {
         sessionExpiredNotice,
         clearSessionExpiredNotice,
         login,
-        signup,
         logout,
-        updateSelfSession,
       }}
     >
       {children}

@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { CalendarRange, CheckCircle2, Receipt, ShieldCheck, Sparkles } from 'lucide-react';
-import { formatCurrency, formatFrequency, formatTerm, monthsPerInstallment } from '../../utils/formatters';
+import { formatCurrency, formatFrequency, formatTerm, installmentsPerYear } from '../../utils/formatters';
 import StatusBadge from '../StatusBadge';
 import Tooltip from '../ui/Tooltip';
 
@@ -9,7 +9,7 @@ export default function PolicyCalculatorReceipt({
   customer,
   startDate,
   maturityDate,
-  effectiveTermMonths,
+  effectiveTermYears,
   effectiveFrequency,
   effectivePremiumAmount,
   effectiveSumInsured,
@@ -34,7 +34,7 @@ export default function PolicyCalculatorReceipt({
     );
   }
 
-  const installmentCount = Math.ceil(effectiveTermMonths / monthsPerInstallment(effectiveFrequency));
+  const installmentCount = Number(effectiveTermYears) * installmentsPerYear(effectiveFrequency);
 
   return (
     <aside className="card sticky-summary" aria-label="Live Policy Quote Summary" aria-live="polite">
@@ -54,7 +54,7 @@ export default function PolicyCalculatorReceipt({
           {product.policyName}
         </div>
         <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: '0.15rem' }}>
-          Policyholder: <strong style={{ color: 'var(--text-primary)' }}>{customer?.fullName || 'Not selected'}</strong>
+          Policyholder: <strong style={{ color: 'var(--text-primary)' }}>{customer?.customerName || 'Not selected'}</strong>
         </div>
 
         <div
@@ -83,7 +83,7 @@ export default function PolicyCalculatorReceipt({
         </div>
         <div style={{ display: 'flex', justifyContent: 'space-between' }}>
           <span style={{ color: 'var(--text-secondary)' }}>Policy Tenure</span>
-          <strong>{formatTerm(effectiveTermMonths)}</strong>
+          <strong>{formatTerm(effectiveTermYears)}</strong>
         </div>
         <div style={{ display: 'flex', justifyContent: 'space-between' }}>
           <span style={{ color: 'var(--text-secondary)' }}>Billing Mode</span>

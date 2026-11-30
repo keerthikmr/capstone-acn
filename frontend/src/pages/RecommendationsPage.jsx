@@ -28,22 +28,30 @@ import {
 
 const CATEGORY_CARDS = [
   { value: '', label: 'Any Category', desc: 'Evaluate all eligible plans' },
-  { value: 'TERM', label: 'Term Life', desc: 'Income & family protection' },
+  { value: 'LIFE', label: 'Life Protection', desc: 'Long-term family security' },
   { value: 'HEALTH', label: 'Health Cover', desc: 'Hospital & critical care' },
-  { value: 'SAVINGS', label: 'Savings & Wealth', desc: 'Long-term goal corpus' },
+  { value: 'MOTOR', label: 'Motor Shield', desc: 'Vehicle & road protection' },
 ];
 
-const QUICK_TERMS = ['12 months', '3 years', '10 years', '20 years', '30 years'];
+const QUICK_TERMS = ['1 year', '3 years', '5 years', '10 years', '20 years'];
 const QUICK_GOALS = [
-  'Family income protection & long-term security',
-  'Hospitalization & critical illness cover',
-  'Tax-saving guaranteed wealth & maturity corpus',
+  'Looking for additional family health coverage',
+  'Looking for long-term financial protection',
+  'Looking for motor & vehicle protection',
 ];
 
 function isMockFallbackModel(result) {
   if (!result) return false;
-  const sig = `${result.modelName || ''} ${result.modelVersion || ''}`.toLowerCase();
+  const sig = `${result.aiModel || ''}`.toLowerCase();
   return sig.includes('mock') || sig.includes('deterministic') || sig.includes('fallback');
+}
+
+function extractSuitabilityLevel(description) {
+  const upper = String(description || '').toUpperCase();
+  if (upper.startsWith('HIGH')) return 'HIGH';
+  if (upper.startsWith('LOW')) return 'LOW';
+  if (upper.startsWith('MEDIUM')) return 'MEDIUM';
+  return 'HIGH';
 }
 
 export default function RecommendationsPage() {
@@ -52,7 +60,7 @@ export default function RecommendationsPage() {
   const navigate = useNavigate();
 
   const [dateOfBirth, setDateOfBirth] = useState(user?.dateOfBirth || '');
-  const [insuranceGoals, setInsuranceGoals] = useState('');
+  const [customerGoal, setCustomerGoal] = useState('');
   const [preferredTerm, setPreferredTerm] = useState('');
   const [preferredPolicyType, setPreferredPolicyType] = useState('');
 
@@ -120,7 +128,7 @@ export default function RecommendationsPage() {
     try {
       const payload = {
         dateOfBirth: dateOfBirth || null,
-        insuranceGoals: insuranceGoals.trim() || null,
+        customerGoal: customerGoal.trim() || null,
         preferredTerm: preferredTerm.trim() || null,
         preferredPolicyType: preferredPolicyType || null,
       };
@@ -258,15 +266,15 @@ export default function RecommendationsPage() {
             </div>
 
             <div className="form-field">
-              <label htmlFor="rec-goals">Insurance Goals &amp; Priorities</label>
+              <label htmlFor="rec-goals">Customer Goals &amp; Priorities</label>
               <div className="filter-pill-row" style={{ marginBottom: '0.25rem' }}>
                 {QUICK_GOALS.map((goal) => (
                   <button
                     key={goal}
                     type="button"
-                    className={`filter-pill ${insuranceGoals === goal ? 'active' : ''}`}
+                    className={`filter-pill ${customerGoal === goal ? 'active' : ''}`}
                     style={{ padding: '0.28rem 0.62rem', fontSize: '0.75rem', textAlign: 'left' }}
-                    onClick={() => setInsuranceGoals(goal)}
+                    onClick={() => setCustomerGoal(goal)}
                   >
                     + {goal}
                   </button>
@@ -274,11 +282,12 @@ export default function RecommendationsPage() {
               </div>
               <textarea
                 id="rec-goals"
-                name="insuranceGoals"
+                name="customerGoal"
                 rows="3"
-                placeholder="Describe your protection, medical, or savings objectives..."
-                value={insuranceGoals}
-                onChange={(e) => setInsuranceGoals(e.target.value)}
+                maxLength={500}
+                placeholder="Describe your protection, medical, or motor objectives..."
+                value={customerGoal}
+                onChange={(e) => setCustomerGoal(e.target.value)}
               />
             </div>
 
@@ -320,9 +329,9 @@ export default function RecommendationsPage() {
                     <span>Recommended Plans</span>
                   </h2>
                   <p className="section-subtitle">
-                    Request #{latestResult.recommendationRequestId} · {latestResult.customerName} (Age{' '}
-                    <span className="tabular-nums">{latestResult.calculatedAge}</span> yrs) ·{' '}
-                    <span className="id-code">{latestResult.modelName}</span> ({latestResult.modelVersion})
+                    Recommendation #{latestResult.recommendationId} · {latestResult.customerName} (Age{' '}
+                    <span className="tabular-nums">{latestResult.customerAge}</span> yrs) ·{' '}
+                    <span className="id-code">{latestResult.aiModel || 'Spring AI'}</span>
                   </p>
                 </div>
                 <span className={`badge ${fallbackUsed ? 'badge-warning' : 'badge-ai'}`}>
@@ -341,7 +350,7 @@ export default function RecommendationsPage() {
               ) : (
                 <div style={{ display: 'grid', gap: '1rem' }}>
                   {latestResult.recommendations.map((item) => (
-                    <article key={item.recommendationItemId} className={`policy-card type-${item.policyType}`}>
+                    <article key={item.recommendationId} className={`policy-card type-${item.policyType}`}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.75rem', flexWrap: 'wrap' }}>
                         <div>
                           <span className="id-code" style={{ color: 'var(--text-muted)' }}>
@@ -353,7 +362,7 @@ export default function RecommendationsPage() {
                         </div>
                         <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
                           <StatusBadge value={item.policyType} />
-                          <StatusBadge value={item.suitability} />
+                          <StatusBadge value={extractSuitabilityLevel(item.suitabilityDescription)} />
                         </div>
                       </div>
 
@@ -373,7 +382,7 @@ export default function RecommendationsPage() {
                         </div>
                         <div>
                           <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>Policy Term</span>
-                          <strong>{formatTerm(item.termMonths)}</strong>
+                          <strong>{formatTerm(item.policyTermYears)}</strong>
                         </div>
                       </div>
 
@@ -384,6 +393,11 @@ export default function RecommendationsPage() {
                         <div style={{ fontSize: '0.87rem', color: 'var(--text-primary)' }}>
                           {item.recommendationReason}
                         </div>
+                        {item.suitabilityDescription && (
+                          <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: '0.35rem' }}>
+                            {item.suitabilityDescription}
+                          </div>
+                        )}
                       </div>
 
                       <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center' }}>
@@ -396,11 +410,7 @@ export default function RecommendationsPage() {
                           <button
                             type="button"
                             className="btn btn-primary btn-sm"
-                            onClick={() =>
-                              navigate(
-                                `/register-policy?productId=${item.productId}&recommendationItemId=${item.recommendationItemId}`
-                              )
-                            }
+                            onClick={() => navigate(`/register-policy?productId=${item.productId}`)}
                           >
                             <span>Register This Plan</span>
                             <ArrowRight size={14} />
@@ -438,31 +448,29 @@ export default function RecommendationsPage() {
                   <th>Request</th>
                   <th>Customer</th>
                   <th>Age</th>
-                  <th>Category</th>
-                  <th>Term</th>
+                  <th>AI Model</th>
                   <th>Goals</th>
                   <th>Plans</th>
                 </tr>
               </thead>
               <tbody>
                 {history.map((req) => {
-                  const isActive = latestResult?.recommendationRequestId === req.recommendationRequestId;
+                  const isActive = latestResult?.recommendationId === req.recommendationId;
                   return (
                     <tr
-                      key={req.recommendationRequestId}
+                      key={req.recommendationId}
                       className={isActive ? 'row-active-highlight' : ''}
                       style={{ cursor: 'pointer' }}
                       onClick={() => {
                         setLatestResult(req);
-                        toast.info(`Loaded recommendation request #${req.recommendationRequestId}.`, 'History Loaded');
+                        toast.info(`Loaded recommendation #${req.recommendationId}.`, 'History Loaded');
                       }}
                     >
-                      <td><span className="id-code">#{req.recommendationRequestId}</span></td>
+                      <td><span className="id-code">#{req.recommendationId}</span></td>
                       <td><strong>{req.customerName}</strong></td>
-                      <td className="tabular-nums">{req.calculatedAge} yrs</td>
-                      <td>{req.preferredPolicyType || 'ANY'}</td>
-                      <td>{req.preferredTerm || '—'}</td>
-                      <td style={{ maxWidth: '280px' }}>{req.insuranceGoals || '—'}</td>
+                      <td className="tabular-nums">{req.customerAge} yrs</td>
+                      <td><span className="id-code">{req.aiModel || '—'}</span></td>
+                      <td style={{ maxWidth: '280px' }}>{req.customerGoal || '—'}</td>
                       <td>
                         <span className="badge badge-neutral">{req.recommendations.length} plans</span>
                       </td>
@@ -475,28 +483,28 @@ export default function RecommendationsPage() {
 
           <div className="mobile-only-cards">
             {history.map((req) => {
-              const isActive = latestResult?.recommendationRequestId === req.recommendationRequestId;
+              const isActive = latestResult?.recommendationId === req.recommendationId;
               return (
                 <button
-                  key={req.recommendationRequestId}
+                  key={req.recommendationId}
                   type="button"
                   className={`option-card ${isActive ? 'selected' : ''}`}
                   style={{ width: '100%' }}
                   onClick={() => {
                     setLatestResult(req);
-                    toast.info(`Loaded recommendation request #${req.recommendationRequestId}.`, 'History Loaded');
+                    toast.info(`Loaded recommendation #${req.recommendationId}.`, 'History Loaded');
                   }}
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', alignItems: 'center' }}>
-                    <span className="id-code">#{req.recommendationRequestId} · {req.preferredPolicyType || 'ANY'}</span>
+                    <span className="id-code">#{req.recommendationId}</span>
                     <span className="badge badge-neutral">{req.recommendations.length} plans</span>
                   </div>
                   <div style={{ fontSize: '0.84rem', color: 'var(--text-primary)', fontWeight: 600 }}>
-                    {req.customerName} ({req.calculatedAge} yrs)
+                    {req.customerName} ({req.customerAge} yrs)
                   </div>
-                  {req.insuranceGoals && (
+                  {req.customerGoal && (
                     <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                      {req.insuranceGoals}
+                      {req.customerGoal}
                     </div>
                   )}
                 </button>
