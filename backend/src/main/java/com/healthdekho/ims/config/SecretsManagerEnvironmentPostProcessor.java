@@ -99,12 +99,14 @@ public class SecretsManagerEnvironmentPostProcessor implements EnvironmentPostPr
 
         String adminPassword = firstValue(
                 secretMap,
+                "ADMIN_PASSWORD",
+                "admin_password",
                 "INSURANCE_ADMIN_PASSWORD",
                 "insurance_admin_password",
                 "adminPassword",
                 "app.admin.password"
         );
-        if (adminPassword != null && isBlank(environment.getProperty("INSURANCE_ADMIN_PASSWORD"))) {
+        if (adminPassword != null && isBlank(environment.getProperty("ADMIN_PASSWORD"))) {
             resolvedProperties.put("app.admin.password", adminPassword);
         }
 

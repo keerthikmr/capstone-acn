@@ -1,7 +1,6 @@
 package com.healthdekho.ims.security;
 
 import com.healthdekho.ims.entity.Customer;
-import com.healthdekho.ims.entity.CustomerStatus;
 import com.healthdekho.ims.entity.Role;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -11,48 +10,34 @@ import java.util.Collection;
 import java.util.List;
 
 /**
- * Spring Security principal wrapping an authenticated HealthDekho customer or in-memory operations admin.
+ * Spring Security principal wrapping an authenticated HealthDekho customer.
  */
 public class AuthenticatedUser implements UserDetails {
 
     private final Long customerId;
     private final String email;
     private final String passwordHash;
-    private final String fullName;
+    private final String customerName;
     private final Role role;
-    private final boolean active;
 
     public AuthenticatedUser(Customer customer) {
-        this.customerId = customer.getCustomerId();
-        this.email = customer.getEmail();
-        this.passwordHash = customer.getPasswordHash();
-        this.fullName = customer.getFullName();
-        this.role = customer.getRole() != null ? customer.getRole() : Role.CUSTOMER;
-        this.active = customer.getStatus() == CustomerStatus.ACTIVE;
+        this(customer, "");
     }
 
-    public AuthenticatedUser(
-            Long customerId,
-            String email,
-            String passwordHash,
-            String fullName,
-            Role role,
-            boolean active
-    ) {
-        this.customerId = customerId;
-        this.email = email;
-        this.passwordHash = passwordHash;
-        this.fullName = fullName;
-        this.role = role;
-        this.active = active;
+    public AuthenticatedUser(Customer customer, String passwordHash) {
+        this.customerId = customer.getCustomerId();
+        this.email = customer.getEmail();
+        this.passwordHash = passwordHash != null ? passwordHash : "";
+        this.customerName = customer.getCustomerName();
+        this.role = customer.getRole() != null ? customer.getRole() : Role.CUSTOMER;
     }
 
     public Long getCustomerId() {
         return customerId;
     }
 
-    public String getFullName() {
-        return fullName;
+    public String getCustomerName() {
+        return customerName;
     }
 
     public Role getRole() {
@@ -85,7 +70,7 @@ public class AuthenticatedUser implements UserDetails {
 
     @Override
     public boolean isAccountNonLocked() {
-        return active;
+        return true;
     }
 
     @Override
@@ -95,6 +80,6 @@ public class AuthenticatedUser implements UserDetails {
 
     @Override
     public boolean isEnabled() {
-        return active;
+        return true;
     }
 }

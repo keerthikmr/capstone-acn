@@ -33,7 +33,7 @@ app:
     model-name: ${BEDROCK_CONVERSE_MODEL:global.anthropic.claude-haiku-4-5-20251001-v1:0}
   admin:
     email: ${INSURANCE_ADMIN_EMAIL:ops.admin@healthdekho.com}
-    password: ${INSURANCE_ADMIN_PASSWORD:}
+    password: ${ADMIN_PASSWORD:${INSURANCE_ADMIN_PASSWORD:}}
   aws:
     secret-name: ${SECRET_NAME:prod/capstone}
     region: ${AWS_REGION:ap-south-1}

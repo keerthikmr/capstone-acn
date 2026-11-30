@@ -47,7 +47,7 @@ app:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:*,http://127.0.0.1:*,http://[::1]:*}
   admin:
     email: ${INSURANCE_ADMIN_EMAIL:ops.admin@healthdekho.com}
-    password: ${INSURANCE_ADMIN_PASSWORD:Password@123}
+    password: ${ADMIN_PASSWORD:${INSURANCE_ADMIN_PASSWORD:Password@123}}
   aws:
     secret-name: ${SECRET_NAME:}
     region: ${AWS_REGION:ap-south-1}
