@@ -18,19 +18,19 @@ import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 
 import java.math.BigDecimal;
-import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Registered insurance policy owned by a customer (mapped 1:1 to PDF schema).
+ * Registered insurance policy mapped 1:1 to the {@code customer_policies} table.
  */
 @Entity
 @Table(
-        name = "customer_policy",
+        name = "customer_policies",
         uniqueConstraints = @UniqueConstraint(
-                name = "uq_customer_policy_customer_product",
+                name = "uk_customer_product",
                 columnNames = {"customer_id", "product_id"}
         )
 )
@@ -41,7 +41,7 @@ public class CustomerPolicy {
     @Column(name = "policy_id")
     private Long policyId;
 
-    @Column(name = "policy_number", nullable = false, unique = true, length = 50)
+    @Column(name = "policy_number", nullable = false, unique = true, length = 40)
     private String policyNumber;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
@@ -52,31 +52,34 @@ public class CustomerPolicy {
     @JoinColumn(name = "product_id", nullable = false)
     private InsuranceProduct product;
 
-    @Column(name = "start_date", nullable = false)
-    private LocalDate startDate;
+    @Column(name = "policy_start_date", nullable = false)
+    private LocalDate policyStartDate;
 
-    @Column(name = "maturity_date", nullable = false)
-    private LocalDate maturityDate;
+    @Column(name = "policy_maturity_date", nullable = false)
+    private LocalDate policyMaturityDate;
+
+    @Column(name = "policy_term_years", nullable = false)
+    private Integer policyTermYears;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "premium_frequency", nullable = false, length = 20)
     private PremiumFrequency premiumFrequency;
 
-    @Column(name = "premium_amount", nullable = false, precision = 19, scale = 2)
+    @Column(name = "premium_amount", nullable = false, precision = 15, scale = 2)
     private BigDecimal premiumAmount;
 
-    @Column(name = "sum_insured", nullable = false, precision = 19, scale = 2)
+    @Column(name = "sum_insured", nullable = false, precision = 15, scale = 2)
     private BigDecimal sumInsured;
 
-    @Column(name = "total_premium_payable", nullable = false, precision = 19, scale = 2)
+    @Column(name = "total_premium_payable", nullable = false, precision = 15, scale = 2)
     private BigDecimal totalPremiumPayable;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "status", nullable = false, length = 30)
-    private PolicyStatus status = PolicyStatus.ACTIVE;
+    @Column(name = "policy_status", length = 20)
+    private PolicyStatus policyStatus = PolicyStatus.ACTIVE;
 
-    @Column(name = "created_at", nullable = false, updatable = false)
-    private Instant createdAt;
+    @Column(name = "created_at", updatable = false)
+    private LocalDateTime createdAt;
 
     @OneToMany(mappedBy = "policy", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("installmentNumber ASC")
@@ -85,7 +88,10 @@ public class CustomerPolicy {
     @PrePersist
     protected void onCreate() {
         if (this.createdAt == null) {
-            this.createdAt = Instant.now();
+            this.createdAt = LocalDateTime.now();
+        }
+        if (this.policyStatus == null) {
+            this.policyStatus = PolicyStatus.ACTIVE;
         }
     }
 
@@ -121,20 +127,28 @@ public class CustomerPolicy {
         this.product = product;
     }
 
-    public LocalDate getStartDate() {
-        return startDate;
+    public LocalDate getPolicyStartDate() {
+        return policyStartDate;
     }
 
-    public void setStartDate(LocalDate startDate) {
-        this.startDate = startDate;
+    public void setPolicyStartDate(LocalDate policyStartDate) {
+        this.policyStartDate = policyStartDate;
     }
 
-    public LocalDate getMaturityDate() {
-        return maturityDate;
+    public LocalDate getPolicyMaturityDate() {
+        return policyMaturityDate;
     }
 
-    public void setMaturityDate(LocalDate maturityDate) {
-        this.maturityDate = maturityDate;
+    public void setPolicyMaturityDate(LocalDate policyMaturityDate) {
+        this.policyMaturityDate = policyMaturityDate;
+    }
+
+    public Integer getPolicyTermYears() {
+        return policyTermYears;
+    }
+
+    public void setPolicyTermYears(Integer policyTermYears) {
+        this.policyTermYears = policyTermYears;
     }
 
     public PremiumFrequency getPremiumFrequency() {
@@ -169,16 +183,20 @@ public class CustomerPolicy {
         this.totalPremiumPayable = totalPremiumPayable;
     }
 
-    public PolicyStatus getStatus() {
-        return status;
+    public PolicyStatus getPolicyStatus() {
+        return policyStatus != null ? policyStatus : PolicyStatus.ACTIVE;
     }
 
-    public void setStatus(PolicyStatus status) {
-        this.status = status;
+    public void setPolicyStatus(PolicyStatus policyStatus) {
+        this.policyStatus = policyStatus;
     }
 
-    public Instant getCreatedAt() {
+    public LocalDateTime getCreatedAt() {
         return createdAt;
+    }
+
+    public void setCreatedAt(LocalDateTime createdAt) {
+        this.createdAt = createdAt;
     }
 
     public List<PremiumInstallment> getInstallments() {

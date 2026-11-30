@@ -1,10 +1,10 @@
 package com.healthdekho.ims.entity;
 
 /**
- * Availability and verification status of mandatory supporting documents for a claim.
+ * Verification status of supporting claim documents (strictly aligned with DB check constraint).
  */
 public enum DocumentStatus {
-    AVAILABLE,
-    NOT_AVAILABLE,
-    VERIFIED
+    PENDING,
+    VERIFIED,
+    REJECTED
 }

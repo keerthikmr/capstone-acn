@@ -1,11 +1,13 @@
 package com.healthdekho.ims.entity;
 
 /**
- * Lifecycle status of an insurance claim.
+ * Lifecycle status of an insurance claim (strictly aligned with DB check constraint).
  */
 public enum ClaimStatus {
-    APPROVED,
-    REJECTED,
+    SUBMITTED,
     PENDING_DOCUMENTS,
-    PENDING_REVIEW
+    PENDING_REVIEW,
+    PENDING_APPROVAL,
+    APPROVED,
+    REJECTED
 }

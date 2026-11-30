@@ -12,10 +12,10 @@ import jakarta.persistence.Table;
 import java.math.BigDecimal;
 
 /**
- * Master catalog entry for an insurance product.
+ * Master catalog entry mapped 1:1 to the {@code insurance_products} table.
  */
 @Entity
-@Table(name = "insurance_product")
+@Table(name = "insurance_products")
 public class InsuranceProduct {
 
     @Id
@@ -23,37 +23,36 @@ public class InsuranceProduct {
     @Column(name = "product_id")
     private Long productId;
 
-    @Column(name = "product_code", nullable = false, unique = true, length = 50)
+    @Column(name = "product_code", nullable = false, unique = true, length = 30)
     private String productCode;
 
     @Column(name = "policy_name", nullable = false, length = 150)
     private String policyName;
 
-    @Enumerated(EnumType.STRING)
     @Column(name = "policy_type", nullable = false, length = 50)
-    private PolicyType policyType;
+    private String policyType;
 
-    @Column(name = "term_months", nullable = false)
-    private Integer termMonths;
+    @Column(name = "policy_term_years", nullable = false)
+    private Integer policyTermYears;
+
+    @Column(name = "sum_insured", nullable = false, precision = 15, scale = 2)
+    private BigDecimal sumInsured;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "premium_frequency", nullable = false, length = 20)
     private PremiumFrequency premiumFrequency;
 
-    @Column(name = "premium_amount", nullable = false, precision = 19, scale = 2)
+    @Column(name = "premium_amount", nullable = false, precision = 15, scale = 2)
     private BigDecimal premiumAmount;
 
-    @Column(name = "sum_insured", nullable = false, precision = 19, scale = 2)
-    private BigDecimal sumInsured;
+    @Column(name = "min_entry_age")
+    private Integer minEntryAge = 18;
 
-    @Column(name = "min_entry_age", nullable = false)
-    private Integer minEntryAge;
+    @Column(name = "max_entry_age")
+    private Integer maxEntryAge = 65;
 
-    @Column(name = "max_entry_age", nullable = false)
-    private Integer maxEntryAge;
-
-    @Column(name = "active", nullable = false)
-    private boolean active = true;
+    @Column(name = "active")
+    private Boolean active = Boolean.TRUE;
 
     public Long getProductId() {
         return productId;
@@ -79,20 +78,28 @@ public class InsuranceProduct {
         this.policyName = policyName;
     }
 
-    public PolicyType getPolicyType() {
+    public String getPolicyType() {
         return policyType;
     }
 
-    public void setPolicyType(PolicyType policyType) {
+    public void setPolicyType(String policyType) {
         this.policyType = policyType;
     }
 
-    public Integer getTermMonths() {
-        return termMonths;
+    public Integer getPolicyTermYears() {
+        return policyTermYears;
     }
 
-    public void setTermMonths(Integer termMonths) {
-        this.termMonths = termMonths;
+    public void setPolicyTermYears(Integer policyTermYears) {
+        this.policyTermYears = policyTermYears;
+    }
+
+    public BigDecimal getSumInsured() {
+        return sumInsured;
+    }
+
+    public void setSumInsured(BigDecimal sumInsured) {
+        this.sumInsured = sumInsured;
     }
 
     public PremiumFrequency getPremiumFrequency() {
@@ -111,16 +118,8 @@ public class InsuranceProduct {
         this.premiumAmount = premiumAmount;
     }
 
-    public BigDecimal getSumInsured() {
-        return sumInsured;
-    }
-
-    public void setSumInsured(BigDecimal sumInsured) {
-        this.sumInsured = sumInsured;
-    }
-
     public Integer getMinEntryAge() {
-        return minEntryAge;
+        return minEntryAge != null ? minEntryAge : 18;
     }
 
     public void setMinEntryAge(Integer minEntryAge) {
@@ -128,7 +127,7 @@ public class InsuranceProduct {
     }
 
     public Integer getMaxEntryAge() {
-        return maxEntryAge;
+        return maxEntryAge != null ? maxEntryAge : 65;
     }
 
     public void setMaxEntryAge(Integer maxEntryAge) {
@@ -136,10 +135,10 @@ public class InsuranceProduct {
     }
 
     public boolean isActive() {
-        return active;
+        return Boolean.TRUE.equals(active);
     }
 
-    public void setActive(boolean active) {
+    public void setActive(Boolean active) {
         this.active = active;
     }
 }

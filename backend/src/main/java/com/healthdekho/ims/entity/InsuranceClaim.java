@@ -15,14 +15,14 @@ import jakarta.persistence.Table;
 import jakarta.persistence.Transient;
 
 import java.math.BigDecimal;
-import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 
 /**
- * Submitted insurance claim header mapped 1:1 to PDF Section 5.4.
+ * Insurance claim record mapped 1:1 to the {@code insurance_claims} table.
  */
 @Entity
-@Table(name = "insurance_claim")
+@Table(name = "insurance_claims")
 public class InsuranceClaim {
 
     @Id
@@ -44,27 +44,58 @@ public class InsuranceClaim {
     @Column(name = "claim_date", nullable = false)
     private LocalDate claimDate;
 
-    @Column(name = "claim_amount", nullable = false, precision = 19, scale = 2)
+    @Column(name = "claim_amount", nullable = false, precision = 15, scale = 2)
     private BigDecimal claimAmount;
 
-    @Column(name = "description", nullable = false, columnDefinition = "TEXT")
-    private String description;
+    @Column(name = "claim_description", nullable = false, columnDefinition = "TEXT")
+    private String claimDescription;
+
+    @Column(name = "documents_attached")
+    private Boolean documentsAttached = Boolean.FALSE;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "document_status", nullable = false, length = 30)
-    private DocumentStatus documentStatus;
+    @Column(name = "document_status", length = 30)
+    private DocumentStatus documentStatus = DocumentStatus.PENDING;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "claim_status", nullable = false, length = 30)
-    private ClaimStatus claimStatus;
+    @Column(name = "premium_compliance_status", length = 30)
+    private PremiumComplianceStatus premiumComplianceStatus = PremiumComplianceStatus.PENDING;
 
-    @Column(name = "submitted_at", nullable = false, updatable = false)
-    private Instant submittedAt;
+    @Column(name = "ai_assessment_summary", columnDefinition = "TEXT")
+    private String aiAssessmentSummary;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "claim_status", length = 30)
+    private ClaimStatus claimStatus = ClaimStatus.SUBMITTED;
+
+    @Column(name = "decision_reason", columnDefinition = "TEXT")
+    private String decisionReason;
+
+    @Column(name = "approver_id", length = 100)
+    private String approverId;
+
+    @Column(name = "decision_timestamp")
+    private LocalDateTime decisionTimestamp;
+
+    @Column(name = "created_at", updatable = false)
+    private LocalDateTime createdAt;
 
     @PrePersist
     protected void onCreate() {
-        if (this.submittedAt == null) {
-            this.submittedAt = Instant.now();
+        if (this.createdAt == null) {
+            this.createdAt = LocalDateTime.now();
+        }
+        if (this.documentsAttached == null) {
+            this.documentsAttached = Boolean.FALSE;
+        }
+        if (this.documentStatus == null) {
+            this.documentStatus = DocumentStatus.PENDING;
+        }
+        if (this.premiumComplianceStatus == null) {
+            this.premiumComplianceStatus = PremiumComplianceStatus.PENDING;
+        }
+        if (this.claimStatus == null) {
+            this.claimStatus = ClaimStatus.SUBMITTED;
         }
     }
 
@@ -116,16 +147,24 @@ public class InsuranceClaim {
         this.claimAmount = claimAmount;
     }
 
-    public String getDescription() {
-        return description;
+    public String getClaimDescription() {
+        return claimDescription;
     }
 
-    public void setDescription(String description) {
-        this.description = description;
+    public void setClaimDescription(String claimDescription) {
+        this.claimDescription = claimDescription;
+    }
+
+    public boolean isDocumentsAttached() {
+        return Boolean.TRUE.equals(documentsAttached);
+    }
+
+    public void setDocumentsAttached(Boolean documentsAttached) {
+        this.documentsAttached = Boolean.TRUE.equals(documentsAttached);
     }
 
     public DocumentStatus getDocumentStatus() {
-        return documentStatus;
+        return documentStatus != null ? documentStatus : DocumentStatus.PENDING;
     }
 
     public void setDocumentStatus(DocumentStatus documentStatus) {
@@ -134,22 +173,62 @@ public class InsuranceClaim {
 
     @Transient
     public boolean isDocumentVerified() {
-        return documentStatus == DocumentStatus.VERIFIED;
+        return getDocumentStatus() == DocumentStatus.VERIFIED;
+    }
+
+    public PremiumComplianceStatus getPremiumComplianceStatus() {
+        return premiumComplianceStatus != null ? premiumComplianceStatus : PremiumComplianceStatus.PENDING;
+    }
+
+    public void setPremiumComplianceStatus(PremiumComplianceStatus premiumComplianceStatus) {
+        this.premiumComplianceStatus = premiumComplianceStatus;
+    }
+
+    public String getAiAssessmentSummary() {
+        return aiAssessmentSummary;
+    }
+
+    public void setAiAssessmentSummary(String aiAssessmentSummary) {
+        this.aiAssessmentSummary = aiAssessmentSummary;
     }
 
     public ClaimStatus getClaimStatus() {
-        return claimStatus;
+        return claimStatus != null ? claimStatus : ClaimStatus.SUBMITTED;
     }
 
     public void setClaimStatus(ClaimStatus claimStatus) {
         this.claimStatus = claimStatus;
     }
 
-    public Instant getSubmittedAt() {
-        return submittedAt;
+    public String getDecisionReason() {
+        return decisionReason;
     }
 
-    public void setSubmittedAt(Instant submittedAt) {
-        this.submittedAt = submittedAt;
+    public void setDecisionReason(String decisionReason) {
+        this.decisionReason = decisionReason;
+    }
+
+    public String getApproverId() {
+        return approverId;
+    }
+
+    public void setApproverId(String approverId) {
+        this.approverId = approverId;
+    }
+
+    public LocalDateTime getDecisionTimestamp() {
+        return decisionTimestamp;
+    }
+
+    public void setDecisionTimestamp(LocalDateTime decisionTimestamp) {
+        this.decisionTimestamp = decisionTimestamp;
+    }
+
+    public LocalDateTime getCreatedAt() {
+        return createdAt;
+    }
+
+    public void setCreatedAt(LocalDateTime createdAt) {
+        this.createdAt = createdAt;
     }
 }

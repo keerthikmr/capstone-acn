@@ -20,6 +20,8 @@ public interface PremiumPaymentRepository extends JpaRepository<PremiumPayment, 
 
     boolean existsByTransactionReferenceIgnoreCase(String transactionReference);
 
+    boolean existsByReceiptNumberIgnoreCase(String receiptNumber);
+
     @Query("SELECT COALESCE(MAX(p.paymentId), 0) FROM PremiumPayment p")
     Long findMaxPaymentId();
 }
