@@ -53,8 +53,8 @@ class HealthDekhoIntegrationTest {
     private ClaimAssessmentTools claimAssessmentTools;
 
     @Test
-    @DisplayName("AUTH-01: Rejects wrong password, authenticates with SHA-256 encrypted env password, and disables /signup")
-    void loginVerifiesPasswordAllowsAnyValidEmailAndDisablesSignup() throws Exception {
+    @DisplayName("AUTH-01: Rejects wrong password or unregistered email, authenticates DB customers, and disables /signup")
+    void loginVerifiesPasswordRejectsUnknownEmailAndDisablesSignup() throws Exception {
         mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(
@@ -69,24 +69,24 @@ class HealthDekhoIntegrationTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.fieldErrors.email").exists());
 
-        // Existing seeded customer with SHA-256 encrypted password
+        // Random email not present in customers table must be rejected with 401
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new LoginRequest("unknown.user@example.com", "sha256:" + AuthService.sha256Hex("Password@123")))))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.message", containsString("Invalid email or password")));
+
+        // Existing seeded customer with SHA-256 encrypted password succeeds
         String rahulToken = loginEncryptedAs("rahul@gmail.com");
         mockMvc.perform(get("/api/auth/me")
                         .header("Authorization", "Bearer " + rahulToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.email", is("rahul@gmail.com")))
-                .andExpect(jsonPath("$.customerName", is("Rahul Sharma")));
-
-        // Any valid-format email with matching password is allowed in and provisioned as customer
-        String freshToken = loginEncryptedAs("ananya.roy@example.com");
-        mockMvc.perform(get("/api/auth/me")
-                        .header("Authorization", "Bearer " + freshToken))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.email", is("ananya.roy@example.com")))
-                .andExpect(jsonPath("$.customerName", is("Ananya Roy")))
+                .andExpect(jsonPath("$.customerName", is("Rahul Sharma")))
                 .andExpect(jsonPath("$.role", is("CUSTOMER")));
 
-        // /api/auth/signup is disabled (requires auth / no longer mapped -> 401/404)
+        // /api/auth/signup is disabled
         mockMvc.perform(post("/api/auth/signup")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))

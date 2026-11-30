@@ -17,19 +17,15 @@ import org.springframework.transaction.annotation.Transactional;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.time.LocalDate;
-import java.util.Arrays;
 import java.util.Locale;
 
 /**
- * Handles customer authentication against configured deployment password and profile retrieval.
+ * Handles customer authentication against existing customer records and configured deployment password.
  */
 @Service
 public class AuthService {
 
     private static final String SHA256_PREFIX = "sha256:";
-    private static final LocalDate DEFAULT_CUSTOMER_DOB = LocalDate.of(1995, 1, 1);
-    private static final String DEFAULT_CUSTOMER_PHONE = "9999999999";
 
     private final CustomerRepository customerRepository;
     private final JwtService jwtService;
@@ -47,13 +43,13 @@ public class AuthService {
                 : null;
     }
 
-    @Transactional
+    @Transactional(readOnly = true)
     public LoginResponse login(LoginRequest request) {
         verifyPassword(request.password());
 
         String normalizedEmail = request.email().trim().toLowerCase(Locale.ROOT);
         Customer customer = customerRepository.findByEmailIgnoreCase(normalizedEmail)
-                .orElseGet(() -> createCustomerForEmail(normalizedEmail));
+                .orElseThrow(() -> new BadCredentialsException("Invalid email or password."));
 
         AuthenticatedUser principal = new AuthenticatedUser(customer);
         return buildAuthResponse(principal, toProfileDto(customer));
@@ -96,36 +92,6 @@ public class AuthService {
         if (!MessageDigest.isEqual(expectedBytes, presentedBytes)) {
             throw new BadCredentialsException("Invalid email or password.");
         }
-    }
-
-    private Customer createCustomerForEmail(String normalizedEmail) {
-        Customer customer = new Customer();
-        customer.setEmail(normalizedEmail);
-        customer.setCustomerName(deriveCustomerName(normalizedEmail));
-        customer.setDateOfBirth(DEFAULT_CUSTOMER_DOB);
-        customer.setPhoneNumber(DEFAULT_CUSTOMER_PHONE);
-        customer.setRole(Role.CUSTOMER);
-        return customerRepository.save(customer);
-    }
-
-    private static String deriveCustomerName(String email) {
-        int atIndex = email.indexOf('@');
-        String localPart = atIndex > 0 ? email.substring(0, atIndex) : email;
-        String[] parts = localPart.replace('.', ' ').replace('_', ' ').replace('-', ' ').trim().split("\\s+");
-        StringBuilder name = new StringBuilder();
-        for (String part : parts) {
-            if (!part.isEmpty()) {
-                if (!name.isEmpty()) {
-                    name.append(' ');
-                }
-                name.append(Character.toUpperCase(part.charAt(0)));
-                if (part.length() > 1) {
-                    name.append(part.substring(1));
-                }
-            }
-        }
-        String result = name.isEmpty() ? "HealthDekho Customer" : name.toString();
-        return result.length() > 100 ? result.substring(0, 100) : result;
     }
 
     private LoginResponse buildAuthResponse(AuthenticatedUser principal, CustomerProfileDto profile) {

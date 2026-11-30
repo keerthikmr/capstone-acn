@@ -72,7 +72,7 @@ export default function LoginPage() {
       <div style={{ marginBottom: '1.4rem' }}>
         <h2 style={{ margin: '0 0 0.35rem', fontSize: '1.5rem', fontWeight: 800 }}>Sign in to your account</h2>
         <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
-          Enter your email address and portal password to access your HealthDekho account.
+          Enter your registered email address and portal password to access your HealthDekho account.
         </p>
       </div>
 
