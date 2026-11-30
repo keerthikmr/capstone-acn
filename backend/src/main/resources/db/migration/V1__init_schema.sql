@@ -48,7 +48,7 @@ CREATE TABLE IF NOT EXISTS customer_policies (
     CONSTRAINT fk_policy_product FOREIGN KEY (product_id) REFERENCES insurance_products(product_id),
     CONSTRAINT uk_customer_product UNIQUE (customer_id, product_id),
     CONSTRAINT chk_policy_dates CHECK (policy_maturity_date > policy_start_date),
-    CONSTRAINT chk_policy_term CHECK (policy_term_years > 0),
+    CONSTRAINT chk_customer_policy_term CHECK (policy_term_years > 0),
     CONSTRAINT chk_policy_premium CHECK (premium_amount > 0),
     CONSTRAINT chk_policy_sum_insured CHECK (sum_insured > 0),
     CONSTRAINT chk_total_premium CHECK (total_premium_payable > 0),
