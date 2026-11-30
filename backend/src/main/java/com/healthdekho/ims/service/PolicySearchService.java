@@ -31,8 +31,7 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 /**
- * Supports paginated customer insurance policy searches using Spring Data JPA Specifications
- * and Java 21 Stream / Collectors.groupingBy aggregation.
+ * Supports paginated customer insurance policy searches using Spring Data JPA Specifications.
  */
 @Service
 public class PolicySearchService {
@@ -148,7 +147,7 @@ public class PolicySearchService {
                 predicates.add(cb.equal(cb.lower(root.get("policyNumber")), policyNumber.toLowerCase()));
             }
             if (customerName != null) {
-                predicates.add(cb.like(cb.lower(customerJoin.get("fullName")), "%" + customerName.toLowerCase() + "%"));
+                predicates.add(cb.like(cb.lower(customerJoin.get("customerName")), "%" + customerName.toLowerCase() + "%"));
             }
             if (dateOfBirth != null) {
                 predicates.add(cb.equal(customerJoin.get("dateOfBirth"), dateOfBirth));
@@ -177,12 +176,12 @@ public class PolicySearchService {
         return new PolicySearchResultDto(
                 policy.getPolicyId(),
                 policy.getPolicyNumber(),
-                policy.getCustomer().getFullName(),
+                policy.getCustomer().getCustomerName(),
                 policy.getCustomer().getDateOfBirth(),
                 policy.getProduct().getPolicyName(),
                 policy.getProduct().getPolicyType(),
-                policy.getStartDate(),
-                policy.getMaturityDate(),
+                policy.getPolicyStartDate(),
+                policy.getPolicyMaturityDate(),
                 policy.getTotalPremiumPayable(),
                 paymentStatus,
                 totalPaid,

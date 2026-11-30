@@ -1,22 +1,16 @@
 package com.healthdekho.ims.dto;
 
-import com.healthdekho.ims.entity.PolicyType;
-
-import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.List;
 
 public record RecommendationResponseDto(
-        Long recommendationRequestId,
+        Long recommendationId,
         Long customerId,
         String customerName,
-        Integer calculatedAge,
-        String insuranceGoals,
-        String preferredTerm,
-        PolicyType preferredPolicyType,
-        String modelName,
-        String modelVersion,
-        String promptVersion,
-        Instant requestedAt,
+        Integer customerAge,
+        String customerGoal,
+        String aiModel,
+        LocalDateTime createdAt,
         List<RecommendationItemDto> recommendations
 ) {
 }

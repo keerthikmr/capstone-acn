@@ -3,7 +3,6 @@ package com.healthdekho.ims.ai;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.healthdekho.ims.entity.InsuranceProduct;
-import com.healthdekho.ims.entity.PolicyType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
@@ -24,7 +23,6 @@ import java.util.regex.Pattern;
 /**
  * Spring AI integration component that generates personalized recommendations strictly bounded
  * to eligible active products retrieved from PostgreSQL, with deterministic fallback support.
- * Uses AWS Bedrock Converse in production and deterministic fallback in mock-ai / offline mode.
  */
 @Component
 public class SpringAiRecommendationAdvisor {
@@ -50,10 +48,10 @@ public class SpringAiRecommendationAdvisor {
     }
 
     public AdvisorResult advise(
-            int calculatedAge,
-            String insuranceGoals,
+            int customerAge,
+            String customerGoal,
             String preferredTerm,
-            PolicyType preferredPolicyType,
+            String preferredPolicyType,
             List<InsuranceProduct> eligibleProducts
     ) {
         if (eligibleProducts.isEmpty()) {
@@ -62,8 +60,8 @@ public class SpringAiRecommendationAdvisor {
 
         if (canUseLiveModel()) {
             Optional<List<RecommendedChoice>> liveChoices = invokeSpringAiModel(
-                    calculatedAge,
-                    insuranceGoals,
+                    customerAge,
+                    customerGoal,
                     preferredTerm,
                     preferredPolicyType,
                     eligibleProducts
@@ -74,8 +72,8 @@ public class SpringAiRecommendationAdvisor {
         }
 
         List<RecommendedChoice> fallbackChoices = buildDeterministicRecommendations(
-                calculatedAge,
-                insuranceGoals,
+                customerAge,
+                customerGoal,
                 preferredTerm,
                 preferredPolicyType,
                 eligibleProducts
@@ -89,10 +87,10 @@ public class SpringAiRecommendationAdvisor {
     }
 
     private Optional<List<RecommendedChoice>> invokeSpringAiModel(
-            int calculatedAge,
-            String insuranceGoals,
+            int customerAge,
+            String customerGoal,
             String preferredTerm,
-            PolicyType preferredPolicyType,
+            String preferredPolicyType,
             List<InsuranceProduct> eligibleProducts
     ) {
         try {
@@ -110,8 +108,8 @@ public class SpringAiRecommendationAdvisor {
                     .map(p -> Map.<String, Object>of(
                             "productCode", p.getProductCode(),
                             "policyName", p.getPolicyName(),
-                            "policyType", p.getPolicyType().name(),
-                            "termMonths", p.getTermMonths(),
+                            "policyType", p.getPolicyType(),
+                            "policyTermYears", p.getPolicyTermYears(),
                             "premiumFrequency", p.getPremiumFrequency().name(),
                             "premiumAmount", p.getPremiumAmount(),
                             "sumInsured", p.getSumInsured(),
@@ -122,8 +120,8 @@ public class SpringAiRecommendationAdvisor {
             String catalogJson = serializeCatalog(catalogPayload);
             String userPrompt = """
                     Customer Profile:
-                    - Calculated Age: %d years
-                    - Insurance Goals: %s
+                    - Customer Age: %d years
+                    - Customer Goal: %s
                     - Preferred Term: %s
                     - Preferred Policy Type: %s
 
@@ -133,10 +131,10 @@ public class SpringAiRecommendationAdvisor {
                     Rank up to 3 most suitable products. Use suitability values HIGH, MEDIUM, or LOW.
                     Provide a concise, specific recommendation reason for each selected product.
                     """.formatted(
-                    calculatedAge,
-                    insuranceGoals != null && !insuranceGoals.isBlank() ? insuranceGoals : "General protection",
+                    customerAge,
+                    customerGoal != null && !customerGoal.isBlank() ? customerGoal : "General protection",
                     preferredTerm != null && !preferredTerm.isBlank() ? preferredTerm : "Flexible",
-                    preferredPolicyType != null ? preferredPolicyType.name() : "ANY",
+                    preferredPolicyType != null && !preferredPolicyType.isBlank() ? preferredPolicyType : "ANY",
                     catalogJson
             );
 
@@ -180,28 +178,32 @@ public class SpringAiRecommendationAdvisor {
     }
 
     private List<RecommendedChoice> buildDeterministicRecommendations(
-            int calculatedAge,
-            String insuranceGoals,
+            int customerAge,
+            String customerGoal,
             String preferredTerm,
-            PolicyType preferredPolicyType,
+            String preferredPolicyType,
             List<InsuranceProduct> eligibleProducts
     ) {
-        Integer desiredTermMonths = parsePreferredTermMonths(preferredTerm);
-        String goalsLower = insuranceGoals == null ? "" : insuranceGoals.toLowerCase(Locale.ROOT);
+        Integer desiredTermYears = parsePreferredTermYears(preferredTerm);
+        String goalsLower = customerGoal == null ? "" : customerGoal.toLowerCase(Locale.ROOT);
+        String normalizedPrefType = preferredPolicyType == null ? "" : preferredPolicyType.trim().toUpperCase(Locale.ROOT);
 
         List<ScoredProduct> ranked = eligibleProducts.stream()
-                .map(product -> scoreProduct(product, calculatedAge, goalsLower, desiredTermMonths, preferredPolicyType))
+                .map(product -> scoreProduct(product, customerAge, goalsLower, desiredTermYears, normalizedPrefType))
                 .sorted(Comparator.comparingInt(ScoredProduct::score).reversed()
                         .thenComparing(sp -> sp.product().getProductId()))
                 .limit(3)
                 .toList();
 
         return ranked.stream()
-                .map(sp -> new RecommendedChoice(
-                        sp.product(),
-                        sp.score() >= 50 ? "HIGH" : (sp.score() >= 25 ? "MEDIUM" : "LOW"),
-                        buildReason(sp.product(), calculatedAge, preferredPolicyType, desiredTermMonths, goalsLower)
-                ))
+                .map(sp -> {
+                    String level = sp.score() >= 50 ? "HIGH" : (sp.score() >= 25 ? "MEDIUM" : "LOW");
+                    return new RecommendedChoice(
+                            sp.product(),
+                            level + " — Recommended based on the customer goal and available product information.",
+                            buildReason(sp.product(), customerAge, normalizedPrefType, desiredTermYears, goalsLower)
+                    );
+                })
                 .toList();
     }
 
@@ -209,34 +211,47 @@ public class SpringAiRecommendationAdvisor {
             InsuranceProduct product,
             int age,
             String goalsLower,
-            Integer desiredTermMonths,
-            PolicyType preferredPolicyType
+            Integer desiredTermYears,
+            String preferredPolicyType
     ) {
         int score = 15;
+        String productTypeUpper = product.getPolicyType() != null
+                ? product.getPolicyType().trim().toUpperCase(Locale.ROOT)
+                : "";
 
-        if (preferredPolicyType != null && product.getPolicyType() == preferredPolicyType) {
+        if (!preferredPolicyType.isEmpty() && productTypeUpper.equals(preferredPolicyType)) {
             score += 40;
         }
 
-        if (desiredTermMonths != null) {
-            int diff = Math.abs(product.getTermMonths() - desiredTermMonths);
+        if (desiredTermYears != null) {
+            int diff = Math.abs(product.getPolicyTermYears() - desiredTermYears);
             if (diff == 0) {
                 score += 30;
-            } else if (diff <= 24) {
+            } else if (diff <= 2) {
                 score += 20;
-            } else if (diff <= 60) {
+            } else if (diff <= 5) {
                 score += 10;
             }
         }
 
-        score += switch (product.getPolicyType()) {
-            case TERM -> (goalsLower.contains("term") || goalsLower.contains("family")
-                    || goalsLower.contains("income") || goalsLower.contains("protection")) ? 25 : 0;
-            case HEALTH -> (goalsLower.contains("health") || goalsLower.contains("medical")
-                    || goalsLower.contains("critical") || goalsLower.contains("hospital")) ? 25 : 0;
-            case SAVINGS -> (goalsLower.contains("saving") || goalsLower.contains("wealth")
-                    || goalsLower.contains("retire") || goalsLower.contains("corpus")) ? 25 : 0;
-        };
+        if ((productTypeUpper.contains("LIFE") || productTypeUpper.contains("TERM"))
+                && (goalsLower.contains("life") || goalsLower.contains("term")
+                || goalsLower.contains("family") || goalsLower.contains("income")
+                || goalsLower.contains("protection") || goalsLower.contains("dependent"))) {
+            score += 25;
+        } else if (productTypeUpper.contains("HEALTH")
+                && (goalsLower.contains("health") || goalsLower.contains("medical")
+                || goalsLower.contains("family") || goalsLower.contains("hospital"))) {
+            score += 25;
+        } else if (productTypeUpper.contains("MOTOR")
+                && (goalsLower.contains("motor") || goalsLower.contains("vehicle")
+                || goalsLower.contains("car") || goalsLower.contains("bike") || goalsLower.contains("auto"))) {
+            score += 25;
+        } else if (productTypeUpper.contains("SAVING")
+                && (goalsLower.contains("saving") || goalsLower.contains("wealth")
+                || goalsLower.contains("retire") || goalsLower.contains("corpus"))) {
+            score += 25;
+        }
 
         if (age >= product.getMinEntryAge() && age <= product.getMaxEntryAge()) {
             score += 10;
@@ -248,43 +263,45 @@ public class SpringAiRecommendationAdvisor {
     private String buildReason(
             InsuranceProduct product,
             int age,
-            PolicyType preferredPolicyType,
-            Integer desiredTermMonths,
+            String preferredPolicyType,
+            Integer desiredTermYears,
             String goalsLower
     ) {
         List<String> reasons = new ArrayList<>();
-        if (preferredPolicyType != null && product.getPolicyType() == preferredPolicyType) {
-            reasons.add("matches your preferred %s category".formatted(preferredPolicyType.name()));
+        if (!preferredPolicyType.isEmpty()
+                && product.getPolicyType() != null
+                && product.getPolicyType().trim().equalsIgnoreCase(preferredPolicyType)) {
+            reasons.add("matches your preferred %s category".formatted(preferredPolicyType));
         }
-        if (desiredTermMonths != null && Math.abs(product.getTermMonths() - desiredTermMonths) <= 24) {
-            reasons.add("its %d-month term aligns closely with your %d-month target"
-                    .formatted(product.getTermMonths(), desiredTermMonths));
+        if (desiredTermYears != null && Math.abs(product.getPolicyTermYears() - desiredTermYears) <= 2) {
+            reasons.add("its %d-year term aligns closely with your %d-year target"
+                    .formatted(product.getPolicyTermYears(), desiredTermYears));
         }
         if (!goalsLower.isBlank()) {
             reasons.add("supports your goal profile at entry age %d".formatted(age));
         }
         if (reasons.isEmpty()) {
             reasons.add("eligible %s plan with %s billing and %s coverage"
-                    .formatted(product.getPolicyType().name(), product.getPremiumFrequency().name(), product.getSumInsured()));
+                    .formatted(product.getPolicyType(), product.getPremiumFrequency().name(), product.getSumInsured()));
         }
         String joined = String.join("; ", reasons);
         return Character.toUpperCase(joined.charAt(0)) + joined.substring(1) + ".";
     }
 
-    private Integer parsePreferredTermMonths(Object termInput) {
-        if (termInput instanceof Integer months) {
-            return months > 0 ? months : null;
+    private Integer parsePreferredTermYears(String text) {
+        if (text == null || text.isBlank()) {
+            return null;
         }
-        if (termInput instanceof String text && !text.isBlank()) {
-            Matcher matcher = TERM_DIGITS_PATTERN.matcher(text);
-            if (!matcher.find()) {
-                return null;
-            }
-            int value = Integer.parseInt(matcher.group(1));
-            String lower = text.toLowerCase(Locale.ROOT);
-            return lower.contains("month") ? value : value * 12;
+        Matcher matcher = TERM_DIGITS_PATTERN.matcher(text);
+        if (!matcher.find()) {
+            return null;
         }
-        return null;
+        int value = Integer.parseInt(matcher.group(1));
+        if (value <= 0) {
+            return null;
+        }
+        String lower = text.toLowerCase(Locale.ROOT);
+        return lower.contains("month") ? Math.max(1, (int) Math.round(value / 12.0)) : value;
     }
 
     private String normalizeSuitability(String raw) {
@@ -294,7 +311,7 @@ public class SpringAiRecommendationAdvisor {
         String upper = raw.trim().toUpperCase(Locale.ROOT);
         return switch (upper) {
             case "HIGH", "MEDIUM", "LOW" -> upper;
-            default -> "MEDIUM";
+            default -> raw.trim();
         };
     }
 
@@ -311,7 +328,7 @@ public class SpringAiRecommendationAdvisor {
 
     public record RecommendedChoice(
             InsuranceProduct product,
-            String suitability,
+            String suitabilityDescription,
             String reason
     ) {
     }

@@ -59,7 +59,7 @@ public class ProductService {
                 product.getProductCode(),
                 product.getPolicyName(),
                 product.getPolicyType(),
-                product.getTermMonths(),
+                product.getPolicyTermYears(),
                 product.getPremiumFrequency(),
                 product.getPremiumAmount(),
                 product.getSumInsured(),

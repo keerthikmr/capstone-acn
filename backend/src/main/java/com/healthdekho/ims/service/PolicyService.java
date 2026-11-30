@@ -15,7 +15,6 @@ import com.healthdekho.ims.entity.PremiumPayment;
 import com.healthdekho.ims.exception.BusinessValidationException;
 import com.healthdekho.ims.exception.DuplicatePolicyException;
 import com.healthdekho.ims.exception.ResourceNotFoundException;
-import com.healthdekho.ims.repository.AiRecommendationItemRepository;
 import com.healthdekho.ims.repository.CustomerPolicyRepository;
 import com.healthdekho.ims.repository.CustomerRepository;
 import com.healthdekho.ims.repository.InsuranceClaimRepository;
@@ -47,7 +46,6 @@ public class PolicyService {
     private final CustomerPolicyRepository customerPolicyRepository;
     private final CustomerRepository customerRepository;
     private final InsuranceProductRepository productRepository;
-    private final AiRecommendationItemRepository recommendationItemRepository;
     private final PremiumInstallmentRepository installmentRepository;
     private final PremiumPaymentRepository paymentRepository;
     private final InsuranceClaimRepository claimRepository;
@@ -56,7 +54,6 @@ public class PolicyService {
             CustomerPolicyRepository customerPolicyRepository,
             CustomerRepository customerRepository,
             InsuranceProductRepository productRepository,
-            AiRecommendationItemRepository recommendationItemRepository,
             PremiumInstallmentRepository installmentRepository,
             PremiumPaymentRepository paymentRepository,
             InsuranceClaimRepository claimRepository
@@ -64,7 +61,6 @@ public class PolicyService {
         this.customerPolicyRepository = customerPolicyRepository;
         this.customerRepository = customerRepository;
         this.productRepository = productRepository;
-        this.recommendationItemRepository = recommendationItemRepository;
         this.installmentRepository = installmentRepository;
         this.paymentRepository = paymentRepository;
         this.claimRepository = claimRepository;
@@ -75,9 +71,24 @@ public class PolicyService {
         if (customerId == null || customerId <= 0L) {
             return List.of();
         }
-        return customerPolicyRepository.findByCustomerCustomerIdOrderByCreatedAtDesc(customerId)
-                .stream()
-                .map(this::toSummaryDto)
+        List<CustomerPolicy> policies = customerPolicyRepository.findByCustomerCustomerIdOrderByCreatedAtDesc(customerId);
+        List<Long> policyIds = policies.stream().map(CustomerPolicy::getPolicyId).toList();
+        Map<Long, List<PremiumInstallment>> installmentsByPolicy = policyIds.isEmpty()
+                ? Map.of()
+                : installmentRepository.findByPolicyPolicyIdIn(policyIds).stream()
+                        .collect(Collectors.groupingBy(inst -> inst.getPolicy().getPolicyId()));
+        List<PremiumPayment> payments = policyIds.isEmpty()
+                ? List.of()
+                : paymentRepository.findByInstallmentPolicyPolicyIdIn(policyIds);
+        Map<Long, BigDecimal> recordedPenalties = PremiumCalculationHelper.aggregateRecordedPenalties(payments);
+        LocalDate today = LocalDate.now();
+
+        return policies.stream()
+                .map(policy -> {
+                    List<PremiumInstallment> insts = installmentsByPolicy.getOrDefault(policy.getPolicyId(), List.of());
+                    boolean fullyPaid = PremiumCalculationHelper.isPolicyFullyPaid(policy, insts, recordedPenalties, today);
+                    return toSummaryDto(policy, fullyPaid);
+                })
                 .toList();
     }
 
@@ -91,7 +102,7 @@ public class PolicyService {
         List<CustomerPolicy> policies = customerPolicyRepository
                 .findByCustomerCustomerIdOrderByCreatedAtDesc(customerId)
                 .stream()
-                .filter(p -> p.getStatus() != PolicyStatus.CANCELLED && p.getStatus() != PolicyStatus.LAPSED)
+                .filter(p -> p.getPolicyStatus() == PolicyStatus.ACTIVE)
                 .toList();
 
         List<Long> policyIds = policies.stream().map(CustomerPolicy::getPolicyId).toList();
@@ -124,9 +135,9 @@ public class PolicyService {
                 PaymentStatus effectiveStatus = PremiumCalculationHelper.resolveEffectiveStatus(inst, recordedPenalty, today);
                 BigDecimal previewPenalty = PremiumCalculationHelper.calculatePotentialPenalty(inst, recordedPenalty, today);
                 BigDecimal effectivePenalty = recordedPenalty.add(previewPenalty);
-                BigDecimal outstanding = inst.getScheduledAmount()
+                BigDecimal outstanding = inst.getPremiumAmount()
                         .add(effectivePenalty)
-                        .subtract(inst.getPaidAmount())
+                        .subtract(inst.getAmountPaid())
                         .max(BigDecimal.ZERO);
 
                 if (effectiveStatus == PaymentStatus.PAID || outstanding.compareTo(BigDecimal.ZERO) == 0) {
@@ -146,7 +157,7 @@ public class PolicyService {
                             policy.getPolicyNumber(),
                             policy.getProduct().getPolicyName(),
                             policy.getCustomer().getCustomerId(),
-                            policy.getCustomer().getFullName(),
+                            policy.getCustomer().getCustomerName(),
                             inst.getInstallmentNumber(),
                             inst.getDueDate(),
                             inst.getGracePeriodEndDate(),
@@ -170,7 +181,7 @@ public class PolicyService {
                             policy.getPolicyNumber(),
                             policy.getProduct().getPolicyName(),
                             policy.getCustomer().getCustomerId(),
-                            policy.getCustomer().getFullName(),
+                            policy.getCustomer().getCustomerName(),
                             inst.getInstallmentNumber(),
                             inst.getDueDate(),
                             inst.getGracePeriodEndDate(),
@@ -193,7 +204,7 @@ public class PolicyService {
                             policy.getPolicyNumber(),
                             policy.getProduct().getPolicyName(),
                             policy.getCustomer().getCustomerId(),
-                            policy.getCustomer().getFullName(),
+                            policy.getCustomer().getCustomerName(),
                             inst.getInstallmentNumber(),
                             inst.getDueDate(),
                             inst.getGracePeriodEndDate(),
@@ -209,9 +220,9 @@ public class PolicyService {
                 }
             }
 
-            if (!policy.getMaturityDate().isBefore(today) && !policy.getMaturityDate().isAfter(today.plusDays(45))) {
+            if (!policy.getPolicyMaturityDate().isBefore(today) && !policy.getPolicyMaturityDate().isAfter(today.plusDays(45))) {
                 maturitySoonCount++;
-                long daysToMaturity = ChronoUnit.DAYS.between(today, policy.getMaturityDate());
+                long daysToMaturity = ChronoUnit.DAYS.between(today, policy.getPolicyMaturityDate());
                 items.add(new DashboardTimelineDto.DashboardTimelineItemDto(
                         "pol-mat-" + policy.getPolicyId(),
                         "POLICY",
@@ -221,16 +232,16 @@ public class PolicyService {
                         policy.getPolicyNumber(),
                         policy.getProduct().getPolicyName(),
                         policy.getCustomer().getCustomerId(),
-                        policy.getCustomer().getFullName(),
+                        policy.getCustomer().getCustomerName(),
                         null,
-                        policy.getMaturityDate(),
+                        policy.getPolicyMaturityDate(),
                         null,
                         policy.getSumInsured(),
                         BigDecimal.ZERO,
                         daysToMaturity,
                         "Policy Maturing in %d Day(s)".formatted(daysToMaturity),
                         "Policy %s matures on %s."
-                                .formatted(policy.getPolicyNumber(), policy.getMaturityDate())
+                                .formatted(policy.getPolicyNumber(), policy.getPolicyMaturityDate())
                 ));
             }
         }
@@ -263,9 +274,9 @@ public class PolicyService {
             throw new AccessDeniedException(
                     "You are not authorized to de-register policy " + policy.getPolicyNumber());
         }
-        if (policy.getStatus() == PolicyStatus.CANCELLED) {
+        if (policy.getPolicyStatus() == PolicyStatus.LAPSED) {
             throw new BusinessValidationException(
-                    "Policy %s is already cancelled / de-registered.".formatted(policy.getPolicyNumber()));
+                    "Policy %s is already lapsed / de-registered.".formatted(policy.getPolicyNumber()));
         }
 
         boolean hasPayments = paymentRepository.existsByInstallmentPolicyPolicyId(policy.getPolicyId());
@@ -274,7 +285,7 @@ public class PolicyService {
         Long policyId = policy.getPolicyId();
         String resolvedNumber = policy.getPolicyNumber();
         Long customerId = policy.getCustomer().getCustomerId();
-        String customerName = policy.getCustomer().getFullName();
+        String customerName = policy.getCustomer().getCustomerName();
         String policyName = policy.getProduct().getPolicyName();
 
         if (!hasPayments && !hasClaims) {
@@ -285,22 +296,22 @@ public class PolicyService {
                     customerId,
                     customerName,
                     "DELETED",
-                    PolicyStatus.CANCELLED,
+                    PolicyStatus.LAPSED,
                     "De-registered and removed unpaid policy %s (%s) from %s."
                             .formatted(resolvedNumber, policyName, customerName)
             );
         }
 
-        policy.setStatus(PolicyStatus.CANCELLED);
+        policy.setPolicyStatus(PolicyStatus.LAPSED);
         customerPolicyRepository.save(policy);
         return new PolicyDeregistrationResponse(
                 policyId,
                 resolvedNumber,
                 customerId,
                 customerName,
-                "CANCELLED",
-                PolicyStatus.CANCELLED,
-                "De-registered policy %s (%s). Marked CANCELLED to preserve payment/claim history."
+                "LAPSED",
+                PolicyStatus.LAPSED,
+                "De-registered policy %s (%s). Marked LAPSED to preserve payment/claim history."
                         .formatted(resolvedNumber, policyName)
         );
     }
@@ -347,17 +358,17 @@ public class PolicyService {
                 customer.getCustomerId(), product.getProductId())) {
             throw new DuplicatePolicyException(
                     "%s has already registered for product %s (%s)."
-                            .formatted(customer.getFullName(), product.getPolicyName(), product.getProductCode())
+                            .formatted(customer.getCustomerName(), product.getPolicyName(), product.getProductCode())
             );
         }
 
-        LocalDate maturityDate = calculateMaturityDate(startDate, product.getTermMonths());
-        if (maturityDate.isBefore(startDate)) {
-            throw new BusinessValidationException("Policy maturity date cannot precede the start date.");
+        LocalDate maturityDate = calculateMaturityDate(startDate, product.getPolicyTermYears());
+        if (!maturityDate.isAfter(startDate)) {
+            throw new BusinessValidationException("Policy maturity date must be after the start date.");
         }
 
         int monthsPerInstallment = product.getPremiumFrequency().monthsPerInstallment();
-        int installmentCount = Math.max(1, (int) Math.ceil((double) product.getTermMonths() / monthsPerInstallment));
+        int installmentCount = Math.max(1, product.getPolicyTermYears() * product.getPremiumFrequency().installmentsPerYear());
         BigDecimal totalPremiumPayable = product.getPremiumAmount()
                 .multiply(BigDecimal.valueOf(installmentCount));
 
@@ -367,13 +378,14 @@ public class PolicyService {
         policy.setPolicyNumber(policyNumber);
         policy.setCustomer(customer);
         policy.setProduct(product);
-        policy.setStartDate(startDate);
-        policy.setMaturityDate(maturityDate);
+        policy.setPolicyStartDate(startDate);
+        policy.setPolicyMaturityDate(maturityDate);
+        policy.setPolicyTermYears(product.getPolicyTermYears());
         policy.setPremiumFrequency(product.getPremiumFrequency());
         policy.setPremiumAmount(product.getPremiumAmount());
         policy.setSumInsured(product.getSumInsured());
         policy.setTotalPremiumPayable(totalPremiumPayable);
-        policy.setStatus(PolicyStatus.ACTIVE);
+        policy.setPolicyStatus(PolicyStatus.ACTIVE);
 
         for (int index = 1; index <= installmentCount; index++) {
             LocalDate dueDate = startDate.plusMonths((long) (index - 1) * monthsPerInstallment);
@@ -383,41 +395,41 @@ public class PolicyService {
             installment.setInstallmentNumber(index);
             installment.setDueDate(dueDate);
             installment.setGracePeriodEndDate(gracePeriodEndDate);
-            installment.setScheduledAmount(product.getPremiumAmount());
-            installment.setPaidAmount(BigDecimal.ZERO);
+            installment.setPremiumAmount(product.getPremiumAmount());
+            installment.setPenaltyAmount(BigDecimal.ZERO);
+            installment.setAmountPaid(BigDecimal.ZERO);
             installment.setPaymentStatus(PaymentStatus.PENDING);
             policy.addInstallment(installment);
         }
 
         CustomerPolicy savedPolicy = customerPolicyRepository.save(policy);
-        markRecommendationItemSelectedIfPresent(customerId, product.getProductId(), request.recommendationItemId());
 
         return new PolicyRegistrationResponse(
                 savedPolicy.getPolicyId(),
                 savedPolicy.getPolicyNumber(),
-                customer.getFullName(),
+                customer.getCustomerName(),
                 product.getPolicyName(),
                 product.getPolicyType(),
-                product.getTermMonths(),
-                savedPolicy.getStartDate(),
-                savedPolicy.getMaturityDate(),
+                savedPolicy.getPolicyTermYears(),
+                savedPolicy.getPolicyStartDate(),
+                savedPolicy.getPolicyMaturityDate(),
                 savedPolicy.getPremiumFrequency(),
                 savedPolicy.getPremiumAmount(),
                 savedPolicy.getSumInsured(),
                 savedPolicy.getTotalPremiumPayable(),
-                savedPolicy.getStatus(),
+                savedPolicy.getPolicyStatus(),
                 installmentCount,
                 "Policy %s (%s) registered successfully with %d scheduled installments."
                         .formatted(savedPolicy.getPolicyNumber(), product.getPolicyName(), installmentCount)
         );
     }
 
-    public LocalDate calculateMaturityDate(LocalDate startDate, int termMonths) {
-        return startDate.plusMonths(termMonths).minusDays(1);
+    public LocalDate calculateMaturityDate(LocalDate startDate, int policyTermYears) {
+        return startDate.plusYears(policyTermYears);
     }
 
     private void validateProductTerms(InsuranceProduct product) {
-        if (product.getTermMonths() == null || product.getTermMonths() <= 0) {
+        if (product.getPolicyTermYears() == null || product.getPolicyTermYears() <= 0) {
             throw new BusinessValidationException("Policy term must be positive.");
         }
         if (product.getPremiumAmount() == null || product.getPremiumAmount().compareTo(BigDecimal.ZERO) <= 0) {
@@ -430,50 +442,34 @@ public class PolicyService {
 
     private synchronized String generatePolicyNumber(LocalDate startDate) {
         int year = startDate != null ? startDate.getYear() : Year.now().getValue();
-        long candidate = customerPolicyRepository.findMaxPolicyId() + 1;
-        String policyNumber = "HDP-%d-%04d".formatted(year, candidate);
+        long candidate = customerPolicyRepository.findMaxPolicyId() + 1001;
+        String policyNumber = "HDK-%d-%04d".formatted(year, candidate);
         while (customerPolicyRepository.existsByPolicyNumberIgnoreCase(policyNumber)) {
             candidate++;
-            policyNumber = "HDP-%d-%04d".formatted(year, candidate);
+            policyNumber = "HDK-%d-%04d".formatted(year, candidate);
         }
         return policyNumber;
     }
 
-    private void markRecommendationItemSelectedIfPresent(
-            Long customerId,
-            Long productId,
-            Long recommendationItemId
-    ) {
-        if (recommendationItemId == null) {
-            return;
-        }
-        recommendationItemRepository
-                .findByRecommendationItemIdAndRecommendationRequestCustomerCustomerId(recommendationItemId, customerId)
-                .filter(item -> item.getProduct().getProductId().equals(productId))
-                .ifPresent(item -> {
-                    item.setSelectedForRegistration(true);
-                    recommendationItemRepository.save(item);
-                });
-    }
-
-    private CustomerPolicySummaryDto toSummaryDto(CustomerPolicy policy) {
+    private CustomerPolicySummaryDto toSummaryDto(CustomerPolicy policy, boolean fullyPaid) {
         InsuranceProduct product = policy.getProduct();
         Customer owner = policy.getCustomer();
         return new CustomerPolicySummaryDto(
                 policy.getPolicyId(),
                 policy.getPolicyNumber(),
                 owner.getCustomerId(),
-                owner.getFullName(),
+                owner.getCustomerName(),
                 product.getPolicyName(),
                 product.getPolicyType(),
-                product.getTermMonths(),
-                policy.getStartDate(),
-                policy.getMaturityDate(),
+                policy.getPolicyTermYears(),
+                policy.getPolicyStartDate(),
+                policy.getPolicyMaturityDate(),
                 policy.getPremiumFrequency(),
                 policy.getPremiumAmount(),
                 policy.getSumInsured(),
                 policy.getTotalPremiumPayable(),
-                policy.getStatus()
+                policy.getPolicyStatus(),
+                fullyPaid
         );
     }
 }

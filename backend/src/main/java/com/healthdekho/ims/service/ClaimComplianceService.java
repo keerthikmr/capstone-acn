@@ -21,7 +21,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Authoritative deterministic compliance evaluator for FE-1 mandatory claim approval gates.
+ * Authoritative deterministic compliance evaluator for insurance claim assessments.
  */
 @Service
 public class ClaimComplianceService {
@@ -43,8 +43,8 @@ public class ClaimComplianceService {
                 claim.getPolicy(),
                 claim.getClaimDate(),
                 claim.getClaimAmount(),
-                claim.getDocumentStatus(),
-                claim.isDocumentVerified()
+                claim.isDocumentsAttached(),
+                claim.getDocumentStatus()
         );
     }
 
@@ -53,29 +53,28 @@ public class ClaimComplianceService {
             CustomerPolicy policy,
             LocalDate claimDate,
             BigDecimal claimAmount,
-            DocumentStatus documentStatus,
-            boolean documentVerifiedFlag
+            boolean documentsAttached,
+            DocumentStatus documentStatus
     ) {
         List<String> passedChecks = new ArrayList<>();
         List<String> failureReasons = new ArrayList<>();
 
         // 1. Policy Validity on Claim Date
-        boolean activeStatus = policy.getStatus() == PolicyStatus.ACTIVE
-                || policy.getStatus() == PolicyStatus.FULLY_PAID;
+        boolean activeStatus = policy.getPolicyStatus() == PolicyStatus.ACTIVE;
         boolean withinCoverageWindow = claimDate != null
-                && !claimDate.isBefore(policy.getStartDate())
-                && !claimDate.isAfter(policy.getMaturityDate());
+                && !claimDate.isBefore(policy.getPolicyStartDate())
+                && !claimDate.isAfter(policy.getPolicyMaturityDate());
         boolean policyValid = activeStatus && withinCoverageWindow;
 
         if (!activeStatus) {
             failureReasons.add("Policy %s has status %s and is not active for claims."
-                    .formatted(policy.getPolicyNumber(), policy.getStatus()));
+                    .formatted(policy.getPolicyNumber(), policy.getPolicyStatus()));
         } else if (!withinCoverageWindow) {
             failureReasons.add("Claim date %s falls outside policy coverage period (%s to %s)."
-                    .formatted(claimDate, policy.getStartDate(), policy.getMaturityDate()));
+                    .formatted(claimDate, policy.getPolicyStartDate(), policy.getPolicyMaturityDate()));
         } else {
             passedChecks.add("Policy %s is valid (%s) on claim date %s."
-                    .formatted(policy.getPolicyNumber(), policy.getStatus(), claimDate));
+                    .formatted(policy.getPolicyNumber(), policy.getPolicyStatus(), claimDate));
         }
 
         // 2. Claim Amount vs Sum Insured
@@ -141,14 +140,15 @@ public class ClaimComplianceService {
         }
 
         // 4. Document Availability & Verification
-        boolean docsAvailable = documentStatus == DocumentStatus.AVAILABLE || documentStatus == DocumentStatus.VERIFIED;
-        boolean docsVerified = documentStatus == DocumentStatus.VERIFIED || (docsAvailable && documentVerifiedFlag);
-        if (!docsAvailable) {
-            failureReasons.add("Mandatory supporting documents are marked as unavailable.");
+        boolean docsVerified = documentStatus == DocumentStatus.VERIFIED;
+        if (!documentsAttached && !docsVerified) {
+            failureReasons.add("Supporting documents have not been attached.");
+        } else if (documentStatus == DocumentStatus.REJECTED) {
+            failureReasons.add("Supporting documents were marked as rejected.");
         } else if (!docsVerified) {
-            failureReasons.add("Supporting documents are available but awaiting operations verification.");
+            failureReasons.add("Supporting documents are attached and pending verification.");
         } else {
-            passedChecks.add("Mandatory supporting documents are available and verified.");
+            passedChecks.add("Supporting documents are attached and verified.");
         }
 
         boolean deterministicEligible = policyValid

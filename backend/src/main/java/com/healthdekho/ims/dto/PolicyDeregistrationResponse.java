@@ -8,7 +8,7 @@ public record PolicyDeregistrationResponse(
         Long customerId,
         String customerName,
         String action,
-        PolicyStatus status,
+        PolicyStatus policyStatus,
         String message
 ) {
 }

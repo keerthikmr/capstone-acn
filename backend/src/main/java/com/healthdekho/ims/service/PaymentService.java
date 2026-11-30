@@ -64,9 +64,9 @@ public class PaymentService {
     @Transactional
     public PremiumPaymentResultDto processPayments(PremiumPaymentRequest request, AuthenticatedUser user) {
         CustomerPolicy policy = loadAuthorizedPolicy(request.policyNumber(), user);
-        if (policy.getStatus() == PolicyStatus.CANCELLED) {
+        if (policy.getPolicyStatus() == PolicyStatus.LAPSED) {
             throw new BusinessValidationException(
-                    "Cannot process premium payments for cancelled policy " + policy.getPolicyNumber() + "."
+                    "Cannot process premium payments for lapsed policy " + policy.getPolicyNumber() + "."
             );
         }
 
@@ -124,8 +124,6 @@ public class PaymentService {
             createdTransactions.add(txDto);
         }
 
-        updatePolicyStatusIfFullyPaid(policy, allInstallments);
-
         PolicyPaymentDetailsDto updatedDetails = buildPolicyPaymentDetails(policy, paymentDate);
         return new PremiumPaymentResultDto(
                 policy.getPolicyNumber(),
@@ -155,9 +153,9 @@ public class PaymentService {
                     installment, recordedPenalty, paymentDate
             );
             BigDecimal effectivePenalty = recordedPenalty.add(newlyAssessedPenalty);
-            BigDecimal outstandingBeforePayment = installment.getScheduledAmount()
+            BigDecimal outstandingBeforePayment = installment.getPremiumAmount()
                     .add(effectivePenalty)
-                    .subtract(installment.getPaidAmount())
+                    .subtract(installment.getAmountPaid())
                     .max(BigDecimal.ZERO);
 
             if (outstandingBeforePayment.compareTo(BigDecimal.ZERO) == 0) {
@@ -209,9 +207,9 @@ public class PaymentService {
                 installment, recordedPenalty, paymentDate
         );
         BigDecimal effectivePenalty = recordedPenalty.add(newlyAssessedPenalty);
-        BigDecimal totalDueWithPenalty = installment.getScheduledAmount().add(effectivePenalty);
+        BigDecimal totalDueWithPenalty = installment.getPremiumAmount().add(effectivePenalty);
         BigDecimal outstandingBeforePayment = totalDueWithPenalty
-                .subtract(installment.getPaidAmount())
+                .subtract(installment.getAmountPaid())
                 .max(BigDecimal.ZERO);
 
         if (outstandingBeforePayment.compareTo(BigDecimal.ZERO) == 0) {
@@ -232,21 +230,32 @@ public class PaymentService {
             );
         }
 
+        BigDecimal penaltyPaid = newlyAssessedPenalty;
+        BigDecimal premiumPaid = amountToPay.subtract(penaltyPaid);
+        if (premiumPaid.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new BusinessValidationException(
+                    "Payment amount (%.2f) must exceed the late penalty (%.2f) for installment #%d."
+                            .formatted(amountToPay, penaltyPaid, installment.getInstallmentNumber())
+            );
+        }
+
         if (newlyAssessedPenalty.compareTo(BigDecimal.ZERO) > 0) {
             recordedPenalties.put(installment.getInstallmentId(), effectivePenalty);
         }
 
-        BigDecimal updatedPaid = installment.getPaidAmount().add(amountToPay);
-        installment.setPaidAmount(updatedPaid);
+        BigDecimal updatedPaid = installment.getAmountPaid().add(amountToPay);
+        installment.setPenaltyAmount(effectivePenalty);
+        installment.setAmountPaid(updatedPaid);
         installment.setPaymentStatus(determinePostPaymentStatus(installment, totalDueWithPenalty, paymentDate));
         installmentRepository.save(installment);
 
         PremiumPayment payment = new PremiumPayment();
         payment.setInstallment(installment);
+        payment.setReceiptNumber(generateReceiptNumber());
         payment.setTransactionReference(generateTransactionReference());
         payment.setPaymentDate(paymentDate);
-        payment.setAmountPaid(amountToPay);
-        payment.setPenaltyAmount(newlyAssessedPenalty);
+        payment.setPremiumPaid(premiumPaid);
+        payment.setPenaltyPaid(penaltyPaid);
         payment.setPaymentMethod(paymentMethod);
         PremiumPayment savedPayment = paymentRepository.save(payment);
 
@@ -258,7 +267,7 @@ public class PaymentService {
             BigDecimal totalDueWithPenalty,
             LocalDate paymentDate
     ) {
-        if (installment.getPaidAmount().compareTo(totalDueWithPenalty) >= 0) {
+        if (installment.getAmountPaid().compareTo(totalDueWithPenalty) >= 0) {
             return PaymentStatus.PAID;
         }
         return switch (installment.getPaymentStatus()) {
@@ -267,17 +276,6 @@ public class PaymentService {
                     ? PaymentStatus.OVERDUE
                     : PaymentStatus.PARTIALLY_PAID;
         };
-    }
-
-    private void updatePolicyStatusIfFullyPaid(CustomerPolicy policy, List<PremiumInstallment> allInstallments) {
-        boolean allInstallmentsPaid = !allInstallments.isEmpty() && allInstallments.stream()
-                .allMatch(inst -> inst.getPaymentStatus() == PaymentStatus.PAID);
-        BigDecimal totalPaid = PremiumCalculationHelper.sumPaidAmount(allInstallments);
-
-        if (allInstallmentsPaid && totalPaid.compareTo(policy.getTotalPremiumPayable()) >= 0) {
-            policy.setStatus(PolicyStatus.FULLY_PAID);
-            customerPolicyRepository.save(policy);
-        }
     }
 
     private CustomerPolicy loadAuthorizedPolicy(String policyNumber, AuthenticatedUser user) {
@@ -314,17 +312,21 @@ public class PaymentService {
         BigDecimal totalRemaining = PremiumCalculationHelper.calculateRemainingPolicyBalance(
                 policy, installments, recordedPenalties
         );
+        boolean fullyPaid = PremiumCalculationHelper.isPolicyFullyPaid(
+                policy, installments, recordedPenalties, referenceDate
+        );
 
         return new PolicyPaymentDetailsDto(
                 policy.getPolicyId(),
                 policy.getPolicyNumber(),
-                policy.getCustomer().getFullName(),
+                policy.getCustomer().getCustomerName(),
                 policy.getProduct().getPolicyName(),
                 policy.getProduct().getPolicyType(),
-                policy.getProduct().getTermMonths(),
-                policy.getStartDate(),
-                policy.getMaturityDate(),
-                policy.getStatus(),
+                policy.getPolicyTermYears(),
+                policy.getPolicyStartDate(),
+                policy.getPolicyMaturityDate(),
+                policy.getPolicyStatus(),
+                fullyPaid,
                 policy.getTotalPremiumPayable(),
                 totalPenalty,
                 totalPaid,
@@ -347,9 +349,9 @@ public class PaymentService {
                 installment, recordedPenalty, referenceDate
         );
         BigDecimal effectivePenalty = recordedPenalty.add(previewPenalty);
-        BigDecimal outstanding = installment.getScheduledAmount()
+        BigDecimal outstanding = installment.getPremiumAmount()
                 .add(effectivePenalty)
-                .subtract(installment.getPaidAmount())
+                .subtract(installment.getAmountPaid())
                 .max(BigDecimal.ZERO);
         boolean overdue = effectiveStatus == PaymentStatus.OVERDUE;
         boolean eligible = effectiveStatus != PaymentStatus.PAID && outstanding.compareTo(BigDecimal.ZERO) > 0;
@@ -360,9 +362,9 @@ public class PaymentService {
                 YearMonth.from(installment.getDueDate()),
                 installment.getDueDate(),
                 installment.getGracePeriodEndDate(),
-                installment.getScheduledAmount(),
+                installment.getPremiumAmount(),
                 effectivePenalty,
-                installment.getPaidAmount(),
+                installment.getAmountPaid(),
                 outstanding,
                 effectiveStatus,
                 overdue,
@@ -375,21 +377,32 @@ public class PaymentService {
                 payment.getPaymentId(),
                 payment.getInstallment().getInstallmentId(),
                 payment.getInstallment().getInstallmentNumber(),
+                payment.getReceiptNumber(),
                 payment.getTransactionReference(),
                 payment.getPaymentDate(),
-                payment.getAmountPaid(),
-                payment.getPenaltyAmount(),
+                payment.getPremiumPaid(),
+                payment.getPenaltyPaid(),
                 payment.getPaymentMethod(),
                 payment.getCreatedAt()
         );
     }
 
+    private synchronized String generateReceiptNumber() {
+        long candidate = paymentRepository.findMaxPaymentId() + 1001;
+        String receipt = "REC-%04d".formatted(candidate);
+        while (paymentRepository.existsByReceiptNumberIgnoreCase(receipt)) {
+            candidate++;
+            receipt = "REC-%04d".formatted(candidate);
+        }
+        return receipt;
+    }
+
     private synchronized String generateTransactionReference() {
-        long candidate = paymentRepository.findMaxPaymentId() + 1;
-        String ref = "TXN-HD-%06d".formatted(candidate);
+        long candidate = paymentRepository.findMaxPaymentId() + 1001;
+        String ref = "TXN-%04d".formatted(candidate);
         while (paymentRepository.existsByTransactionReferenceIgnoreCase(ref)) {
             candidate++;
-            ref = "TXN-HD-%06d".formatted(candidate);
+            ref = "TXN-%04d".formatted(candidate);
         }
         return ref;
     }

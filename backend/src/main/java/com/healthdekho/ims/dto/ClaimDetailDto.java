@@ -2,11 +2,11 @@ package com.healthdekho.ims.dto;
 
 import com.healthdekho.ims.entity.ClaimStatus;
 import com.healthdekho.ims.entity.DocumentStatus;
+import com.healthdekho.ims.entity.PremiumComplianceStatus;
 
 import java.math.BigDecimal;
-import java.time.Instant;
 import java.time.LocalDate;
-import java.util.List;
+import java.time.LocalDateTime;
 
 public record ClaimDetailDto(
         Long claimId,
@@ -24,12 +24,16 @@ public record ClaimDetailDto(
         LocalDate claimDate,
         BigDecimal claimAmount,
         String claimDescription,
+        boolean documentsAttached,
         DocumentStatus documentStatus,
         boolean documentVerified,
+        PremiumComplianceStatus premiumComplianceStatus,
+        String aiAssessmentSummary,
         ClaimStatus claimStatus,
-        Instant submittedAt,
-        ClaimAssessmentDto latestAssessment,
-        List<ClaimAssessmentDto> assessments,
-        List<ClaimDecisionDto> decisions
+        String decisionReason,
+        String approverId,
+        LocalDateTime decisionTimestamp,
+        LocalDateTime createdAt,
+        ClaimAssessmentDto latestAssessment
 ) {
 }

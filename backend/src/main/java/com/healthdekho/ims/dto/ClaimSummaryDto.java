@@ -2,10 +2,11 @@ package com.healthdekho.ims.dto;
 
 import com.healthdekho.ims.entity.ClaimStatus;
 import com.healthdekho.ims.entity.DocumentStatus;
+import com.healthdekho.ims.entity.PremiumComplianceStatus;
 
 import java.math.BigDecimal;
-import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 
 public record ClaimSummaryDto(
         Long claimId,
@@ -17,9 +18,11 @@ public record ClaimSummaryDto(
         LocalDate claimDate,
         BigDecimal claimAmount,
         BigDecimal sumInsured,
+        boolean documentsAttached,
         DocumentStatus documentStatus,
         boolean documentVerified,
+        PremiumComplianceStatus premiumComplianceStatus,
         ClaimStatus claimStatus,
-        Instant submittedAt
+        LocalDateTime createdAt
 ) {
 }

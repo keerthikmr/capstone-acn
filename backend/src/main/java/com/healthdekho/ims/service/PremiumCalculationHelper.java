@@ -2,7 +2,6 @@ package com.healthdekho.ims.service;
 
 import com.healthdekho.ims.entity.CustomerPolicy;
 import com.healthdekho.ims.entity.PaymentStatus;
-import com.healthdekho.ims.entity.PolicyStatus;
 import com.healthdekho.ims.entity.PremiumInstallment;
 import com.healthdekho.ims.entity.PremiumPayment;
 
@@ -27,18 +26,19 @@ public final class PremiumCalculationHelper {
         return payments.stream()
                 .collect(Collectors.groupingBy(
                         p -> p.getInstallment().getInstallmentId(),
-                        Collectors.reducing(BigDecimal.ZERO, PremiumPayment::getPenaltyAmount, BigDecimal::add)
+                        Collectors.reducing(BigDecimal.ZERO, PremiumPayment::getPenaltyPaid, BigDecimal::add)
                 ));
     }
 
     public static BigDecimal getRecordedPenalty(PremiumInstallment installment, Map<Long, BigDecimal> recordedPenalties) {
-        return recordedPenalties.getOrDefault(installment.getInstallmentId(), BigDecimal.ZERO);
+        BigDecimal fromPayments = recordedPenalties.getOrDefault(installment.getInstallmentId(), BigDecimal.ZERO);
+        return installment.getPenaltyAmount().max(fromPayments);
     }
 
     public static BigDecimal calculateInstallmentOutstanding(PremiumInstallment installment, BigDecimal recordedPenalty) {
-        return installment.getScheduledAmount()
+        return installment.getPremiumAmount()
                 .add(recordedPenalty)
-                .subtract(installment.getPaidAmount())
+                .subtract(installment.getAmountPaid())
                 .max(BigDecimal.ZERO);
     }
 
@@ -56,8 +56,8 @@ public final class PremiumCalculationHelper {
         if (recordedPenalty.compareTo(BigDecimal.ZERO) > 0) {
             return BigDecimal.ZERO;
         }
-        BigDecimal unpaidPrincipal = installment.getScheduledAmount()
-                .subtract(installment.getPaidAmount())
+        BigDecimal unpaidPrincipal = installment.getPremiumAmount()
+                .subtract(installment.getAmountPaid())
                 .max(BigDecimal.ZERO);
         return unpaidPrincipal.multiply(LATE_PENALTY_RATE).setScale(2, RoundingMode.HALF_UP);
     }
@@ -74,10 +74,26 @@ public final class PremiumCalculationHelper {
         if (referenceDate.isAfter(installment.getGracePeriodEndDate())) {
             return PaymentStatus.OVERDUE;
         }
-        if (installment.getPaidAmount().compareTo(BigDecimal.ZERO) > 0) {
+        if (installment.getAmountPaid().compareTo(BigDecimal.ZERO) > 0) {
             return PaymentStatus.PARTIALLY_PAID;
         }
         return PaymentStatus.PENDING;
+    }
+
+    static boolean isPolicyFullyPaid(
+            CustomerPolicy policy,
+            List<PremiumInstallment> installments,
+            Map<Long, BigDecimal> recordedPenalties,
+            LocalDate referenceDate
+    ) {
+        if (installments.isEmpty()) {
+            return false;
+        }
+        boolean allPaid = installments.stream()
+                .map(inst -> resolveEffectiveStatus(inst, getRecordedPenalty(inst, recordedPenalties), referenceDate))
+                .allMatch(status -> status == PaymentStatus.PAID);
+        BigDecimal totalPaid = sumPaidAmount(installments);
+        return allPaid && totalPaid.compareTo(policy.getTotalPremiumPayable()) >= 0;
     }
 
     static PaymentStatus resolvePolicyPaymentStatus(
@@ -86,9 +102,6 @@ public final class PremiumCalculationHelper {
             Map<Long, BigDecimal> recordedPenalties,
             LocalDate referenceDate
     ) {
-        if (policy.getStatus() == PolicyStatus.FULLY_PAID) {
-            return PaymentStatus.PAID;
-        }
         if (installments.isEmpty()) {
             return PaymentStatus.PENDING;
         }
@@ -113,7 +126,7 @@ public final class PremiumCalculationHelper {
 
     static BigDecimal sumPaidAmount(List<PremiumInstallment> installments) {
         return installments.stream()
-                .map(PremiumInstallment::getPaidAmount)
+                .map(PremiumInstallment::getAmountPaid)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 

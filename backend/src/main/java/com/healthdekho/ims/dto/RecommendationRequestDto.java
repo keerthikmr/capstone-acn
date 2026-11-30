@@ -1,6 +1,5 @@
 package com.healthdekho.ims.dto;
 
-import com.healthdekho.ims.entity.PolicyType;
 import jakarta.validation.constraints.PastOrPresent;
 import jakarta.validation.constraints.Size;
 
@@ -10,12 +9,13 @@ public record RecommendationRequestDto(
         @PastOrPresent(message = "Date of birth cannot be in the future")
         LocalDate dateOfBirth,
 
-        @Size(max = 1000, message = "Insurance goals must not exceed 1000 characters")
-        String insuranceGoals,
+        @Size(max = 500, message = "Customer goal must not exceed 500 characters")
+        String customerGoal,
 
         @Size(max = 50, message = "Preferred term must not exceed 50 characters")
         String preferredTerm,
 
-        PolicyType preferredPolicyType
+        @Size(max = 50, message = "Preferred policy type must not exceed 50 characters")
+        String preferredPolicyType
 ) {
 }

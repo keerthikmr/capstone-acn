@@ -13,7 +13,6 @@ import java.util.Optional;
 
 /**
  * Spring AI claim assessment advisor using tool calling to inspect policy, payment, and document records.
- * Uses AWS Bedrock Converse in production and deterministic fallback in mock-ai / offline mode.
  */
 @Component
 public class SpringAiClaimAssessmentAdvisor {
@@ -92,6 +91,7 @@ public class SpringAiClaimAssessmentAdvisor {
                     - Policy Validity: %s
                     - Premium Compliance: %s
                     - Payment Default: %s
+                    - Documents Attached: %s
                     - Document Verified: %s
                     - Mandatory Checks Passed: %s
 
@@ -101,13 +101,14 @@ public class SpringAiClaimAssessmentAdvisor {
                     claim.getClaimNumber(),
                     claim.getPolicy().getPolicyNumber(),
                     claim.getCustomer().getCustomerId(),
-                    claim.getCustomer().getFullName(),
+                    claim.getCustomer().getCustomerName(),
                     claim.getClaimDate(),
                     claim.getClaimAmount(),
-                    claim.getDescription(),
+                    claim.getClaimDescription(),
                     compliance.policyValidity(),
                     compliance.premiumCompliance(),
                     compliance.paymentDefault(),
+                    claim.isDocumentsAttached(),
                     compliance.documentVerified(),
                     compliance.deterministicEligible()
             );
@@ -155,14 +156,14 @@ public class SpringAiClaimAssessmentAdvisor {
                 : "";
 
         if (compliance.deterministicEligible()) {
-            return prefix + "Policy (%s) and premium checks passed as of %s with verified documents; ready for controlled operations approval."
+            return prefix + "Policy (%s) and premium checks passed as of %s with verified documents."
                     .formatted(claim.getPolicy().getPolicyNumber(), claim.getClaimDate());
         }
 
         String blockers = compliance.failureReasons().isEmpty()
                 ? "One or more mandatory conditions failed."
                 : String.join(" ", compliance.failureReasons());
-        return prefix + "Claim cannot be approved because mandatory compliance gates failed: " + blockers;
+        return prefix + "Claim requires review under defined business rules: " + blockers;
     }
 
     public record ClaimAssessmentAdvice(

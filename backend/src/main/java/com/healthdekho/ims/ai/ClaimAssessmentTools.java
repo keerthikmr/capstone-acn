@@ -51,7 +51,7 @@ public class ClaimAssessmentTools {
     @Tool(description = "Retrieve insurance policy details, coverage window, status, sum insured, and holder details by policy number.")
     @Transactional(readOnly = true)
     public PolicyToolSnapshot getPolicyDetails(
-            @ToolParam(description = "Unique insurance policy number, e.g. HDP-2026-0002") String policyNumber
+            @ToolParam(description = "Unique insurance policy number, e.g. HDK-2026-1001") String policyNumber
     ) {
         CustomerPolicy policy = policyRepository.findByPolicyNumberIgnoreCase(policyNumber)
                 .orElseThrow(() -> new IllegalArgumentException("Policy not found: " + policyNumber));
@@ -59,12 +59,12 @@ public class ClaimAssessmentTools {
         return new PolicyToolSnapshot(
                 policy.getPolicyNumber(),
                 policy.getProduct().getPolicyName(),
-                policy.getProduct().getPolicyType().name(),
+                policy.getProduct().getPolicyType(),
                 policy.getCustomer().getCustomerId(),
-                policy.getCustomer().getFullName(),
-                policy.getStartDate().toString(),
-                policy.getMaturityDate().toString(),
-                policy.getStatus().name(),
+                policy.getCustomer().getCustomerName(),
+                policy.getPolicyStartDate().toString(),
+                policy.getPolicyMaturityDate().toString(),
+                policy.getPolicyStatus().name(),
                 policy.getSumInsured(),
                 policy.getTotalPremiumPayable(),
                 "Standard plan"
@@ -93,9 +93,9 @@ public class ClaimAssessmentTools {
                         inst.getInstallmentNumber(),
                         inst.getDueDate().toString(),
                         inst.getGracePeriodEndDate().toString(),
-                        inst.getScheduledAmount(),
+                        inst.getPremiumAmount(),
                         PremiumCalculationHelper.getRecordedPenalty(inst, recordedPenalties),
-                        inst.getPaidAmount(),
+                        inst.getAmountPaid(),
                         inst.getPaymentStatus().name()
                 ))
                 .toList();
@@ -103,17 +103,18 @@ public class ClaimAssessmentTools {
         List<PaymentSummary> recentPayments = payments.stream()
                 .limit(10)
                 .map(p -> new PaymentSummary(
+                        p.getReceiptNumber(),
                         p.getTransactionReference(),
                         p.getPaymentDate().toString(),
-                        p.getAmountPaid(),
-                        p.getPenaltyAmount(),
+                        p.getPremiumPaid(),
+                        p.getPenaltyPaid(),
                         p.getPaymentMethod()
                 ))
                 .toList();
 
         ClaimComplianceService.ComplianceEvaluation eval = complianceService.evaluate(
                 policy, claimDate, policy.getSumInsured(),
-                DocumentStatus.VERIFIED, true
+                true, DocumentStatus.VERIFIED
         );
 
         return new PaymentComplianceToolSnapshot(
@@ -127,21 +128,18 @@ public class ClaimAssessmentTools {
         );
     }
 
-    @Tool(description = "Retrieve supporting document availability and operations verification status for a claim number.")
+    @Tool(description = "Retrieve supporting document availability and verification status for a claim number.")
     @Transactional(readOnly = true)
     public DocumentToolSnapshot getDocumentStatus(
-            @ToolParam(description = "Unique claim number, e.g. CLM-2027-0001") String claimNumber
+            @ToolParam(description = "Unique claim number, e.g. CLM-1001") String claimNumber
     ) {
         InsuranceClaim claim = claimRepository.findByClaimNumberIgnoreCase(claimNumber)
                 .orElseThrow(() -> new IllegalArgumentException("Claim not found: " + claimNumber));
 
-        DocumentStatus apiDocStatus = claim.getDocumentStatus() == DocumentStatus.VERIFIED
-                ? DocumentStatus.AVAILABLE
-                : claim.getDocumentStatus();
-
         return new DocumentToolSnapshot(
                 claim.getClaimNumber(),
-                apiDocStatus.name(),
+                claim.isDocumentsAttached(),
+                claim.getDocumentStatus().name(),
                 claim.isDocumentVerified(),
                 claim.getClaimStatus().name()
         );
@@ -153,8 +151,8 @@ public class ClaimAssessmentTools {
             String policyType,
             Long customerId,
             String customerName,
-            String startDate,
-            String maturityDate,
+            String policyStartDate,
+            String policyMaturityDate,
             String policyStatus,
             BigDecimal sumInsured,
             BigDecimal totalPremiumPayable,
@@ -166,18 +164,19 @@ public class ClaimAssessmentTools {
             Integer installmentNumber,
             String dueDate,
             String gracePeriodEndDate,
-            BigDecimal scheduledAmount,
+            BigDecimal premiumAmount,
             BigDecimal penaltyAmount,
-            BigDecimal paidAmount,
+            BigDecimal amountPaid,
             String paymentStatus
     ) {
     }
 
     public record PaymentSummary(
+            String receiptNumber,
             String transactionReference,
             String paymentDate,
-            BigDecimal amountPaid,
-            BigDecimal penaltyAmount,
+            BigDecimal premiumPaid,
+            BigDecimal penaltyPaid,
             String paymentMethod
     ) {
     }
@@ -195,6 +194,7 @@ public class ClaimAssessmentTools {
 
     public record DocumentToolSnapshot(
             String claimNumber,
+            boolean documentsAttached,
             String documentStatus,
             boolean documentVerified,
             String currentClaimStatus

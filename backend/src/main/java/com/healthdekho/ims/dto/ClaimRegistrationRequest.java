@@ -23,6 +23,6 @@ public record ClaimRegistrationRequest(
         @Size(max = 2000, message = "Claim description cannot exceed 2000 characters.")
         String claimDescription,
 
-        boolean supportingDocumentsAvailable
+        boolean documentsAttached
 ) {
 }
