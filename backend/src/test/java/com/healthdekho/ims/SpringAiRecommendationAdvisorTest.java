@@ -4,7 +4,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.healthdekho.ims.ai.AiRecommendationOutput;
 import com.healthdekho.ims.ai.SpringAiRecommendationAdvisor;
 import com.healthdekho.ims.entity.InsuranceProduct;
-import com.healthdekho.ims.entity.PolicyType;
 import com.healthdekho.ims.entity.PremiumFrequency;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -38,7 +37,7 @@ class SpringAiRecommendationAdvisorTest {
         when(callResponseSpec.entity(AiRecommendationOutput.class)).thenReturn(
                 new AiRecommendationOutput(List.of(
                         new AiRecommendationOutput.AiRecommendedProductItem("HALLUCINATED-999", "HIGH", "Fake plan"),
-                        new AiRecommendationOutput.AiRecommendedProductItem("HD-HEALTH-001", "HIGH", "Great family cover")
+                        new AiRecommendationOutput.AiRecommendedProductItem("HEALTH001", "HIGH", "Great family cover")
                 ))
         );
 
@@ -53,14 +52,14 @@ class SpringAiRecommendationAdvisorTest {
         );
 
         InsuranceProduct health = new InsuranceProduct();
-        health.setProductId(2002L);
-        health.setProductCode("HD-HEALTH-001");
-        health.setPolicyName("HealthDekho Family Health");
-        health.setPolicyType(PolicyType.HEALTH);
-        health.setTermMonths(12);
-        health.setPremiumFrequency(PremiumFrequency.YEARLY);
-        health.setPremiumAmount(new BigDecimal("18000.00"));
-        health.setSumInsured(new BigDecimal("1000000.00"));
+        health.setProductId(2L);
+        health.setProductCode("HEALTH001");
+        health.setPolicyName("Health Plus Plan");
+        health.setPolicyType("HEALTH");
+        health.setPolicyTermYears(5);
+        health.setPremiumFrequency(PremiumFrequency.MONTHLY);
+        health.setPremiumAmount(new BigDecimal("1200.00"));
+        health.setSumInsured(new BigDecimal("500000.00"));
         health.setMinEntryAge(18);
         health.setMaxEntryAge(65);
         health.setActive(true);
@@ -68,14 +67,14 @@ class SpringAiRecommendationAdvisorTest {
         SpringAiRecommendationAdvisor.AdvisorResult result = advisor.advise(
                 34,
                 "Family health protection",
-                "1 year",
-                PolicyType.HEALTH,
+                "5 years",
+                "HEALTH",
                 List.of(health)
         );
 
         assertThat(result.choices()).hasSize(1);
-        assertThat(result.choices().get(0).product().getProductCode()).isEqualTo("HD-HEALTH-001");
-        assertThat(result.choices().get(0).suitability()).isEqualTo("HIGH");
+        assertThat(result.choices().get(0).product().getProductCode()).isEqualTo("HEALTH001");
+        assertThat(result.choices().get(0).suitabilityDescription()).isEqualTo("HIGH");
     }
 
     @Test
@@ -103,39 +102,39 @@ class SpringAiRecommendationAdvisorTest {
         );
 
         SpringAiRecommendationAdvisor.AdvisorResult emptyResult = advisor.advise(
-                30, "Protection", "12 months", PolicyType.TERM, List.of()
+                30, "Protection", "1 year", "LIFE", List.of()
         );
         assertThat(emptyResult.choices()).isEmpty();
 
-        InsuranceProduct term = buildProduct(2001L, "HD-TERM-001", "Secure Term", PolicyType.TERM, 240, 18, 60);
-        InsuranceProduct savings = buildProduct(2003L, "HD-SAV-001", "Smart Savings", PolicyType.SAVINGS, 120, 21, 55);
-        InsuranceProduct health = buildProduct(2002L, "HD-HEALTH-001", "Family Health", PolicyType.HEALTH, 12, 18, 65);
+        InsuranceProduct life = buildProduct(1L, "LIFE001", "Secure Life Plan", "LIFE", 10, 18, 60);
+        InsuranceProduct health = buildProduct(2L, "HEALTH001", "Health Plus Plan", "HEALTH", 5, 18, 65);
+        InsuranceProduct motor = buildProduct(3L, "MOTOR001", "Motor Shield Plan", "MOTOR", 1, 18, 80);
 
         SpringAiRecommendationAdvisor.AdvisorResult fallback = advisor.advise(
                 30,
-                "Long term family income protection and retirement savings",
-                "120 months",
-                PolicyType.SAVINGS,
-                List.of(term, savings, health)
+                "Long term family protection",
+                "10 years",
+                "LIFE",
+                List.of(health, motor, life)
         );
 
         assertThat(fallback.modelName()).contains("deterministic-fallback");
         assertThat(fallback.choices()).hasSize(3);
-        assertThat(fallback.choices().get(0).product().getProductCode()).isEqualTo("HD-SAV-001");
-        assertThat(fallback.choices().get(0).suitability()).isEqualTo("HIGH");
+        assertThat(fallback.choices().get(0).product().getProductCode()).isEqualTo("LIFE001");
+        assertThat(fallback.choices().get(0).suitabilityDescription()).startsWith("HIGH");
     }
 
     private InsuranceProduct buildProduct(
-            Long id, String code, String name, PolicyType type, int termMonths, int minAge, int maxAge
+            Long id, String code, String name, String type, int policyTermYears, int minAge, int maxAge
     ) {
         InsuranceProduct product = new InsuranceProduct();
         product.setProductId(id);
         product.setProductCode(code);
         product.setPolicyName(name);
         product.setPolicyType(type);
-        product.setTermMonths(termMonths);
-        product.setPremiumFrequency(PremiumFrequency.YEARLY);
-        product.setPremiumAmount(new BigDecimal("10000.00"));
+        product.setPolicyTermYears(policyTermYears);
+        product.setPremiumFrequency(PremiumFrequency.MONTHLY);
+        product.setPremiumAmount(new BigDecimal("1000.00"));
         product.setSumInsured(new BigDecimal("1000000.00"));
         product.setMinEntryAge(minAge);
         product.setMaxEntryAge(maxAge);

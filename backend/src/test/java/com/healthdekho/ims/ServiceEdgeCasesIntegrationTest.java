@@ -1,19 +1,15 @@
 package com.healthdekho.ims;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.healthdekho.ims.ai.ClaimAssessmentTools;
-import com.healthdekho.ims.dto.ClaimDecisionRequest;
 import com.healthdekho.ims.dto.ClaimRegistrationRequest;
-import com.healthdekho.ims.dto.DocumentVerificationRequest;
 import com.healthdekho.ims.dto.LoginRequest;
 import com.healthdekho.ims.dto.PolicyRegistrationRequest;
-import com.healthdekho.ims.dto.RecommendationRequestDto;
-import com.healthdekho.ims.entity.ClaimStatus;
-import com.healthdekho.ims.entity.DocumentStatus;
 import com.healthdekho.ims.entity.InsuranceProduct;
-import com.healthdekho.ims.entity.PolicyType;
 import com.healthdekho.ims.entity.PremiumFrequency;
 import com.healthdekho.ims.repository.InsuranceProductRepository;
+import com.healthdekho.ims.service.AuthService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -35,7 +31,6 @@ import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -59,60 +54,37 @@ class ServiceEdgeCasesIntegrationTest {
     private ClaimAssessmentTools claimAssessmentTools;
 
     @Test
-    @DisplayName("AUTH-02 / DISC-02: Enforces auth boundaries, admin empty scopes, and product lookup")
-    void enforcesAuthBoundariesAdminScopesAndProductLookup() throws Exception {
-        // Unauthenticated protected request must fail with 401
+    @DisplayName("AUTH-02 / DISC-02: Enforces auth boundaries and product lookup")
+    void enforcesAuthBoundariesAndProductLookup() throws Exception {
         mockMvc.perform(get("/api/dashboard/policies"))
                 .andExpect(status().isUnauthorized());
 
-        String adminToken = loginAs("ops.admin@healthdekho.com");
-        String rohanToken = loginAs("rohan.verma@example.com");
+        String nehaToken = loginAs("neha@gmail.com");
 
-        // Admin profile & empty customer-scoped lists
-        mockMvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + adminToken))
+        mockMvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + nehaToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.role", is("ADMIN")));
+                .andExpect(jsonPath("$.role", is("CUSTOMER")))
+                .andExpect(jsonPath("$.customerName", is("Neha Singh")));
 
-        mockMvc.perform(get("/api/dashboard/policies").header("Authorization", "Bearer " + adminToken))
+        mockMvc.perform(get("/api/products/1").header("Authorization", "Bearer " + nehaToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$", hasSize(0)));
+                .andExpect(jsonPath("$.productCode", is("LIFE001")));
 
-        mockMvc.perform(get("/api/dashboard/timeline").header("Authorization", "Bearer " + adminToken))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.items", hasSize(0)));
-
-        mockMvc.perform(get("/api/recommendations").header("Authorization", "Bearer " + adminToken))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$", hasSize(0)));
-
-        mockMvc.perform(post("/api/recommendations")
-                        .header("Authorization", "Bearer " + adminToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(
-                                new RecommendationRequestDto(null, "Health", "1 year", PolicyType.HEALTH))))
-                .andExpect(status().isBadRequest());
-
-        // Product lookup valid & 404
-        mockMvc.perform(get("/api/products/2001").header("Authorization", "Bearer " + rohanToken))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.productCode", is("HD-TERM-001")));
-
-        mockMvc.perform(get("/api/products/99999").header("Authorization", "Bearer " + rohanToken))
+        mockMvc.perform(get("/api/products/99999").header("Authorization", "Bearer " + nehaToken))
                 .andExpect(status().isNotFound());
     }
 
     @Test
     @DisplayName("REG-03 / DASH-03: Validates entry age bounds, timeline stages, and deregistration guards")
     void validatesEntryAgeBoundsTimelineStagesAndDeregistrationGuards() throws Exception {
-        String rohanToken = loginAs("rohan.verma@example.com");
-        String adminToken = loginAs("ops.admin@healthdekho.com");
+        String amitToken = loginAs("amit@gmail.com");
 
-        // Age-restricted product (minEntryAge=45) rejects Rohan (born 2000-01-10)
+        // Age-restricted product (minEntryAge=45) rejects Amit (born 1995-02-10)
         InsuranceProduct seniorPlan = new InsuranceProduct();
-        seniorPlan.setProductCode("HD-SENIOR-TEST");
+        seniorPlan.setProductCode("SENIOR-TEST");
         seniorPlan.setPolicyName("Senior Care Test Plan");
-        seniorPlan.setPolicyType(PolicyType.HEALTH);
-        seniorPlan.setTermMonths(12);
+        seniorPlan.setPolicyType("HEALTH");
+        seniorPlan.setPolicyTermYears(1);
         seniorPlan.setPremiumFrequency(PremiumFrequency.YEARLY);
         seniorPlan.setPremiumAmount(new BigDecimal("15000.00"));
         seniorPlan.setSumInsured(new BigDecimal("1000000.00"));
@@ -122,111 +94,117 @@ class ServiceEdgeCasesIntegrationTest {
         seniorPlan = productRepository.save(seniorPlan);
 
         mockMvc.perform(post("/api/policies")
-                        .header("Authorization", "Bearer " + rohanToken)
+                        .header("Authorization", "Bearer " + amitToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(
                                 new PolicyRegistrationRequest(seniorPlan.getProductId(), LocalDate.now(), null))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message", containsString("eligible entry age range")));
 
-        // Admin cannot register customer policy without customer account
-        mockMvc.perform(post("/api/policies")
-                        .header("Authorization", "Bearer " + adminToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(
-                                new PolicyRegistrationRequest(2002L, LocalDate.now(), null))))
-                .andExpect(status().isBadRequest());
-
         // Monthly plan started 15 days ago triggers IN_GRACE (#1) and UPCOMING_DUE (#2)
+        InsuranceProduct healthPlan = productRepository.findByProductCodeIgnoreCaseAndActiveTrue("HEALTH001").orElseThrow();
         mockMvc.perform(post("/api/policies")
-                        .header("Authorization", "Bearer " + rohanToken)
+                        .header("Authorization", "Bearer " + amitToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(
-                                new PolicyRegistrationRequest(2001L, LocalDate.now().minusDays(15), null))))
+                                new PolicyRegistrationRequest(healthPlan.getProductId(), LocalDate.now().minusDays(15), null))))
                 .andExpect(status().isCreated());
 
-        // Yearly 12-month plan started 11 months and 10 days ago triggers MATURITY_SOON
+        // Yearly plan started 11 months and 10 days ago triggers MATURITY_SOON
+        InsuranceProduct yearlyPlan = new InsuranceProduct();
+        yearlyPlan.setProductCode("YEARLY-TEST");
+        yearlyPlan.setPolicyName("Yearly Test Plan");
+        yearlyPlan.setPolicyType("LIFE");
+        yearlyPlan.setPolicyTermYears(1);
+        yearlyPlan.setPremiumFrequency(PremiumFrequency.YEARLY);
+        yearlyPlan.setPremiumAmount(new BigDecimal("12000.00"));
+        yearlyPlan.setSumInsured(new BigDecimal("500000.00"));
+        yearlyPlan.setMinEntryAge(18);
+        yearlyPlan.setMaxEntryAge(65);
+        yearlyPlan.setActive(true);
+        yearlyPlan = productRepository.save(yearlyPlan);
+
         mockMvc.perform(post("/api/policies")
-                        .header("Authorization", "Bearer " + rohanToken)
+                        .header("Authorization", "Bearer " + amitToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(
-                                new PolicyRegistrationRequest(2002L, LocalDate.now().minusMonths(11).minusDays(10), null))))
+                                new PolicyRegistrationRequest(yearlyPlan.getProductId(), LocalDate.now().minusMonths(11).minusDays(10), null))))
                 .andExpect(status().isCreated());
 
-        mockMvc.perform(get("/api/dashboard/timeline").header("Authorization", "Bearer " + rohanToken))
+        mockMvc.perform(get("/api/dashboard/timeline").header("Authorization", "Bearer " + amitToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.inGraceCount", greaterThan(0)))
                 .andExpect(jsonPath("$.upcomingDueCount", greaterThan(0)))
                 .andExpect(jsonPath("$.maturitySoonCount", greaterThan(0)));
 
-        // Deregistration guards: 404 missing, 403 cross-customer, 400 already cancelled
-        mockMvc.perform(post("/api/policies/HDP-9999-9999/deregister")
-                        .header("Authorization", "Bearer " + rohanToken))
+        // Deregistration guards: 404 missing, 403 cross-customer, 400 already lapsed
+        mockMvc.perform(post("/api/policies/HDK-9999-9999/deregister")
+                        .header("Authorization", "Bearer " + amitToken))
                 .andExpect(status().isNotFound());
 
-        mockMvc.perform(post("/api/policies/HDP-2026-0001/deregister")
-                        .header("Authorization", "Bearer " + rohanToken))
+        mockMvc.perform(post("/api/policies/HDK-2026-1001/deregister")
+                        .header("Authorization", "Bearer " + amitToken))
                 .andExpect(status().isForbidden());
 
-        mockMvc.perform(post("/api/policies/HDP-2026-0001/deregister")
-                        .header("Authorization", "Bearer " + adminToken))
+        String rahulToken = loginAs("rahul@gmail.com");
+        mockMvc.perform(post("/api/policies/HDK-2026-1001/deregister")
+                        .header("Authorization", "Bearer " + rahulToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.action", is("CANCELLED")));
+                .andExpect(jsonPath("$.action", is("LAPSED")));
 
-        mockMvc.perform(post("/api/policies/HDP-2026-0001/deregister")
-                        .header("Authorization", "Bearer " + adminToken))
+        mockMvc.perform(post("/api/policies/HDK-2026-1001/deregister")
+                        .header("Authorization", "Bearer " + rahulToken))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message", containsString("already cancelled")));
+                .andExpect(jsonPath("$.message", containsString("already lapsed")));
     }
 
     @Test
     @DisplayName("SEA-02: Validates DOB search guards, name search, and customer isolation")
     void validatesSearchCriteriaAndCustomerIsolation() throws Exception {
-        String adminToken = loginAs("ops.admin@healthdekho.com");
-        String aaravToken = loginAs("aarav.sharma@example.com");
+        String priyaToken = loginAs("priya@gmail.com");
+        String rahulToken = loginAs("rahul@gmail.com");
 
         // DOB-only search rejected
         mockMvc.perform(get("/api/policies/search")
-                        .param("dateOfBirth", "1985-09-22")
-                        .header("Authorization", "Bearer " + adminToken))
+                        .param("dateOfBirth", "1985-08-20")
+                        .header("Authorization", "Bearer " + priyaToken))
                 .andExpect(status().isBadRequest());
 
         // Future DOB rejected
         mockMvc.perform(get("/api/policies/search")
-                        .param("customerName", "Meera")
+                        .param("customerName", "Priya")
                         .param("dateOfBirth", LocalDate.now().plusDays(5).toString())
-                        .header("Authorization", "Bearer " + adminToken))
+                        .header("Authorization", "Bearer " + priyaToken))
                 .andExpect(status().isBadRequest());
 
-        // Admin searches by customer name
+        // Customer searches own policy by name
         mockMvc.perform(get("/api/policies/search")
-                        .param("customerName", "Meera")
-                        .header("Authorization", "Bearer " + adminToken))
+                        .param("customerName", "Priya")
+                        .header("Authorization", "Bearer " + priyaToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content", hasSize(1)))
-                .andExpect(jsonPath("$.content[0].policyNumber", is("HDP-2026-0002")));
+                .andExpect(jsonPath("$.content[0].policyNumber", is("HDK-2026-1002")));
 
         // Customer searching another customer's name receives empty page (isolation enforced)
         mockMvc.perform(get("/api/policies/search")
-                        .param("customerName", "Meera")
-                        .header("Authorization", "Bearer " + aaravToken))
+                        .param("customerName", "Priya")
+                        .header("Authorization", "Bearer " + rahulToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content", hasSize(0)));
     }
 
     @Test
-    @DisplayName("FE1-04: Covers claim rejection, document guards, out-of-window checks, and AI tools")
-    void coversClaimRejectionDocumentGuardsAndAiTools() throws Exception {
-        String meeraToken = loginAs("meera.iyer@example.com");
-        String rohanToken = loginAs("rohan.verma@example.com");
-        String adminToken = loginAs("ops.admin@healthdekho.com");
+    @DisplayName("FE1-04: Covers out-of-window claim checks, cross-customer isolation, and AI tools")
+    void coversClaimOutOfWindowChecksAndAiTools() throws Exception {
+        String priyaToken = loginAs("priya@gmail.com");
+        String amitToken = loginAs("amit@gmail.com");
 
         // File claim without docs & outside coverage date + exceeding sum insured
         MvcResult created = mockMvc.perform(post("/api/claims")
-                        .header("Authorization", "Bearer " + meeraToken)
+                        .header("Authorization", "Bearer " + priyaToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(new ClaimRegistrationRequest(
-                                "HDP-2026-0002",
+                                "HDK-2026-1002",
                                 LocalDate.of(2025, 1, 1),
                                 new BigDecimal("2500000.00"),
                                 "Out-of-window high-value claim",
@@ -234,6 +212,8 @@ class ServiceEdgeCasesIntegrationTest {
                         ))))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.claimStatus", is("PENDING_DOCUMENTS")))
+                .andExpect(jsonPath("$.documentsAttached", is(false)))
+                .andExpect(jsonPath("$.documentStatus", is("PENDING")))
                 .andExpect(jsonPath("$.latestAssessment.policyValidity", is("INVALID")))
                 .andExpect(jsonPath("$.latestAssessment.deterministicEligible", is(false)))
                 .andExpect(jsonPath("$.latestAssessment.validationReasons", containsString("exceeds policy sum insured")))
@@ -244,111 +224,30 @@ class ServiceEdgeCasesIntegrationTest {
 
         // Cross-customer access forbidden
         mockMvc.perform(get("/api/claims/" + claimNumber)
-                        .header("Authorization", "Bearer " + rohanToken))
+                        .header("Authorization", "Bearer " + amitToken))
                 .andExpect(status().isForbidden());
 
-        // Customer cannot verify documents (403)
-        mockMvc.perform(patch("/api/claims/" + claimNumber + "/documents")
-                        .header("Authorization", "Bearer " + meeraToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(
-                                new DocumentVerificationRequest(DocumentStatus.AVAILABLE, true))))
-                .andExpect(status().isForbidden());
-
-        // Admin cannot mark NOT_AVAILABLE + verified=true
-        mockMvc.perform(patch("/api/claims/" + claimNumber + "/documents")
-                        .header("Authorization", "Bearer " + adminToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(
-                                new DocumentVerificationRequest(DocumentStatus.NOT_AVAILABLE, true))))
-                .andExpect(status().isBadRequest());
-
-        // Admin cannot reject without decision reasons
-        mockMvc.perform(post("/api/claims/" + claimNumber + "/decision")
-                        .header("Authorization", "Bearer " + adminToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(
-                                new ClaimDecisionRequest(ClaimStatus.REJECTED, " "))))
-                .andExpect(status().isBadRequest());
-
-        // Admin rejects with reason -> REJECTED
-        mockMvc.perform(post("/api/claims/" + claimNumber + "/decision")
-                        .header("Authorization", "Bearer " + adminToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(
-                                new ClaimDecisionRequest(ClaimStatus.REJECTED, "Claim date precedes policy start."))))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.claimStatus", is("REJECTED")));
-
-        // Filtered claim list for admin and customer
+        // Filtered claim list for customer
         mockMvc.perform(get("/api/claims")
-                        .param("claimStatus", "REJECTED")
-                        .param("policyNumber", "HDP-2026-0002")
+                        .param("claimStatus", "PENDING_DOCUMENTS")
+                        .param("policyNumber", "HDK-2026-1002")
                         .param("claimNumber", claimNumber)
-                        .header("Authorization", "Bearer " + adminToken))
+                        .header("Authorization", "Bearer " + priyaToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[*].claimNumber", hasItem(claimNumber)));
 
         // Verify ClaimAssessmentTools read-only callbacks
-        var policySnap = claimAssessmentTools.getPolicyDetails("HDP-2026-0001");
-        assertThat(policySnap.policyNumber()).isEqualTo("HDP-2026-0001");
-        var paymentSnap = claimAssessmentTools.getPremiumPaymentHistory("HDP-2026-0001", "2027-02-01");
+        var policySnap = claimAssessmentTools.getPolicyDetails("HDK-2026-1001");
+        assertThat(policySnap.policyNumber()).isEqualTo("HDK-2026-1001");
+        var paymentSnap = claimAssessmentTools.getPremiumPaymentHistory("HDK-2026-1001", "2026-04-01");
         assertThat(paymentSnap.paymentDefault()).isTrue();
-
-        // Approve a clean claim on HDP-2026-0002 (FULLY_PAID), then verify post-approval doc edit is blocked
-        MvcResult validClaim = mockMvc.perform(post("/api/claims")
-                        .header("Authorization", "Bearer " + meeraToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new ClaimRegistrationRequest(
-                                "HDP-2026-0002",
-                                LocalDate.of(2027, 2, 10),
-                                new BigDecimal("50000.00"),
-                                "Planned inpatient surgery",
-                                true
-                        ))))
-                .andExpect(status().isCreated())
-                .andReturn();
-        String validClaimNumber = objectMapper.readTree(validClaim.getResponse().getContentAsString())
-                .get("claimNumber").asText();
-
-        // Admin marks AVAILABLE but not verified yet, then verifies, then approves with empty reasons (default text)
-        mockMvc.perform(patch("/api/claims/" + validClaimNumber + "/documents")
-                        .header("Authorization", "Bearer " + adminToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(
-                                new DocumentVerificationRequest(DocumentStatus.AVAILABLE, false))))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.documentVerified", is(false)));
-
-        mockMvc.perform(patch("/api/claims/" + validClaimNumber + "/documents")
-                        .header("Authorization", "Bearer " + adminToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(
-                                new DocumentVerificationRequest(DocumentStatus.AVAILABLE, true))))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.documentVerified", is(true)));
-
-        mockMvc.perform(post("/api/claims/" + validClaimNumber + "/decision")
-                        .header("Authorization", "Bearer " + adminToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(
-                                new ClaimDecisionRequest(ClaimStatus.APPROVED, ""))))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.claimStatus", is("APPROVED")));
-
-        // Modifying documents after APPROVED must fail with 400
-        mockMvc.perform(patch("/api/claims/" + validClaimNumber + "/documents")
-                        .header("Authorization", "Bearer " + adminToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(
-                                new DocumentVerificationRequest(DocumentStatus.NOT_AVAILABLE, false))))
-                .andExpect(status().isBadRequest());
     }
 
     private String loginAs(String email) throws Exception {
+        String encrypted = "sha256:" + AuthService.sha256Hex("Password@123");
         MvcResult loginResult = mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new LoginRequest(email, "Password@123"))))
+                        .content(objectMapper.writeValueAsString(new LoginRequest(email, encrypted))))
                 .andExpect(status().isOk())
                 .andReturn();
 

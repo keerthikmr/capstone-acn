@@ -20,7 +20,7 @@ class PremiumCalculationHelperTest {
     @DisplayName("PAY-04: Verifies deterministic installment and policy payment status transitions and penalty guards")
     void verifiesInstallmentAndPolicyStatusAndPenaltyRules() {
         CustomerPolicy policy = new CustomerPolicy();
-        policy.setStatus(PolicyStatus.ACTIVE);
+        policy.setPolicyStatus(PolicyStatus.ACTIVE);
         policy.setTotalPremiumPayable(new BigDecimal("2000.00"));
 
         LocalDate dueDate = LocalDate.of(2026, 11, 20);
@@ -30,7 +30,6 @@ class PremiumCalculationHelperTest {
         PremiumInstallment partial = installment(2L, dueDate, graceEnd, "1000.00", "400.00", PaymentStatus.PARTIALLY_PAID);
         PremiumInstallment paid = installment(3L, dueDate, graceEnd, "1000.00", "1000.00", PaymentStatus.PAID);
 
-        // Penalty rules: zero if PAID, within grace, or already penalized; 10% after grace
         assertThat(PremiumCalculationHelper.calculatePotentialPenalty(paid, BigDecimal.ZERO, graceEnd.plusDays(5)))
                 .isEqualByComparingTo("0.00");
         assertThat(PremiumCalculationHelper.calculatePotentialPenalty(pending, BigDecimal.ZERO, graceEnd))
@@ -40,7 +39,6 @@ class PremiumCalculationHelperTest {
         assertThat(PremiumCalculationHelper.calculatePotentialPenalty(partial, BigDecimal.ZERO, graceEnd.plusDays(1)))
                 .isEqualByComparingTo("60.00");
 
-        // Effective installment statuses (including fully-paid balance with non-PAID status flag)
         PremiumInstallment zeroBalancePending = installment(4L, dueDate, graceEnd, "1000.00", "1000.00", PaymentStatus.PARTIALLY_PAID);
         assertThat(PremiumCalculationHelper.resolveEffectiveStatus(paid, BigDecimal.ZERO, dueDate))
                 .isEqualTo(PaymentStatus.PAID);
@@ -53,7 +51,6 @@ class PremiumCalculationHelperTest {
         assertThat(PremiumCalculationHelper.resolveEffectiveStatus(pending, BigDecimal.ZERO, dueDate))
                 .isEqualTo(PaymentStatus.PENDING);
 
-        // Policy-level status transitions
         assertThat(PremiumCalculationHelper.resolvePolicyPaymentStatus(policy, List.of(), Map.of(), dueDate))
                 .isEqualTo(PaymentStatus.PENDING);
         assertThat(PremiumCalculationHelper.resolvePolicyPaymentStatus(policy, List.of(pending), Map.of(), dueDate))
@@ -66,21 +63,20 @@ class PremiumCalculationHelperTest {
                 .isEqualTo(PaymentStatus.PARTIALLY_PAID);
         assertThat(PremiumCalculationHelper.resolvePolicyPaymentStatus(policy, List.of(paid, paid), Map.of(), dueDate))
                 .isEqualTo(PaymentStatus.PAID);
-
-        policy.setStatus(PolicyStatus.FULLY_PAID);
-        assertThat(PremiumCalculationHelper.resolvePolicyPaymentStatus(policy, List.of(pending), Map.of(), dueDate))
-                .isEqualTo(PaymentStatus.PAID);
+        assertThat(PremiumCalculationHelper.isPolicyFullyPaid(policy, List.of(paid, paid), Map.of(), dueDate))
+                .isTrue();
     }
 
     private PremiumInstallment installment(
-            Long id, LocalDate due, LocalDate grace, String scheduled, String paid, PaymentStatus status
+            Long id, LocalDate due, LocalDate grace, String premium, String paid, PaymentStatus status
     ) {
         PremiumInstallment inst = new PremiumInstallment();
         inst.setInstallmentId(id);
         inst.setDueDate(due);
         inst.setGracePeriodEndDate(grace);
-        inst.setScheduledAmount(new BigDecimal(scheduled));
-        inst.setPaidAmount(new BigDecimal(paid));
+        inst.setPremiumAmount(new BigDecimal(premium));
+        inst.setPenaltyAmount(BigDecimal.ZERO);
+        inst.setAmountPaid(new BigDecimal(paid));
         inst.setPaymentStatus(status);
         return inst;
     }

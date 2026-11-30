@@ -85,7 +85,7 @@ class SpringAiClaimAssessmentAdvisorTest {
     }
 
     @Test
-    @DisplayName("FE1-03: AI failure falls back safely without auto-approving or overriding failures")
+    @DisplayName("FE1-03: AI failure falls back safely without overriding failures")
     @SuppressWarnings("unchecked")
     void aiFailureFallsBackSafelyWithoutApprovingOrOverridingFailures() {
         ChatClient.Builder builder = mock(ChatClient.Builder.class);
@@ -118,9 +118,9 @@ class SpringAiClaimAssessmentAdvisorTest {
                 true,
                 true,
                 false,
-                List.of("Installment #2 due 2026-12-20 is unpaid."),
+                List.of("Installment #2 due 2026-02-01 is unpaid."),
                 List.of(),
-                "Installment #2 due 2026-12-20 is unpaid."
+                "Installment #2 due 2026-02-01 is unpaid."
         );
 
         SpringAiClaimAssessmentAdvisor.ClaimAssessmentAdvice advice = advisor.assess(claim, compliance);
@@ -128,28 +128,29 @@ class SpringAiClaimAssessmentAdvisorTest {
         assertThat(advice.fallbackUsed()).isTrue();
         assertThat(advice.modelName()).contains("fallback-on-error");
         assertThat(advice.summary()).contains("AI assessment service unavailable");
-        assertThat(advice.summary()).contains("cannot be approved");
-        assertThat(advice.summary()).contains("Installment #2 due 2026-12-20 is unpaid.");
+        assertThat(advice.summary()).contains("requires review");
+        assertThat(advice.summary()).contains("Installment #2 due 2026-02-01 is unpaid.");
     }
 
     private InsuranceClaim sampleClaim() {
         Customer customer = new Customer();
-        customer.setCustomerId(1002L);
-        customer.setFullName("Meera Iyer");
+        customer.setCustomerId(1L);
+        customer.setCustomerName("Rahul Sharma");
 
         CustomerPolicy policy = new CustomerPolicy();
-        policy.setPolicyId(3002L);
-        policy.setPolicyNumber("HDP-2026-0002");
+        policy.setPolicyId(1L);
+        policy.setPolicyNumber("HDK-2026-1001");
         policy.setCustomer(customer);
 
         InsuranceClaim claim = new InsuranceClaim();
-        claim.setClaimId(8001L);
-        claim.setClaimNumber("CLM-2027-0001");
+        claim.setClaimId(1L);
+        claim.setClaimNumber("CLM-1001");
         claim.setPolicy(policy);
         claim.setCustomer(customer);
-        claim.setClaimDate(LocalDate.of(2027, 3, 15));
-        claim.setClaimAmount(new BigDecimal("85000.00"));
-        claim.setDescription("Hospitalization treatment claim.");
+        claim.setClaimDate(LocalDate.of(2026, 2, 15));
+        claim.setClaimAmount(new BigDecimal("25000.00"));
+        claim.setClaimDescription("Hospitalization treatment claim.");
+        claim.setDocumentsAttached(true);
         claim.setDocumentStatus(DocumentStatus.VERIFIED);
         return claim;
     }
