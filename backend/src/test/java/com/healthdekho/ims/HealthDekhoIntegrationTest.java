@@ -195,6 +195,8 @@ class HealthDekhoIntegrationTest {
         mockMvc.perform(get("/api/recommendations")
                         .header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].recommendationId", is(body.get("recommendationId").asInt())))
+                .andExpect(jsonPath("$[0].recommendations[0].productId", is((int) recommendedProductId)))
                 .andExpect(jsonPath("$[0].recommendations[0].selectedForRegistration", is(true)));
     }
 
