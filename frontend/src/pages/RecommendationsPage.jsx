@@ -87,6 +87,9 @@ export default function RecommendationsPage() {
     }
   }, [user?.dateOfBirth]);
 
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
+
   useEffect(() => {
     let active = true;
     async function loadInitial() {
@@ -102,7 +105,7 @@ export default function RecommendationsPage() {
         if (active) {
           const msg = extractErrorMessage(err, 'Unable to load recommendation history.');
           setError(msg);
-          toast.error(msg);
+          toastRef.current.error(msg);
         }
       } finally {
         if (active) {
@@ -114,7 +117,7 @@ export default function RecommendationsPage() {
     return () => {
       active = false;
     };
-  }, [toast]);
+  }, []);
 
   const handleSubmit = async (e) => {
     e.preventDefault();

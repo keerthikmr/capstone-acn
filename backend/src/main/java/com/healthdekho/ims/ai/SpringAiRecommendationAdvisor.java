@@ -118,6 +118,7 @@ public class SpringAiRecommendationAdvisor {
                     .toList();
 
             String catalogJson = serializeCatalog(catalogPayload);
+            int targetCount = Math.min(3, eligibleProducts.size());
             String userPrompt = """
                     Customer Profile:
                     - Customer Age: %d years
@@ -128,21 +129,28 @@ public class SpringAiRecommendationAdvisor {
                     Eligible Insurance Products (ONLY recommend from this list using exact productCode):
                     %s
 
-                    Rank up to 3 most suitable products. Use suitability values HIGH, MEDIUM, or LOW.
+                    Return exactly %d ranked product recommendation(s) from the eligible list above, ordered from strongest fit to weakest fit.
+                    Include the best primary match(es) AND closer/secondary or alternative eligible matches so up to 3 options are compared whenever available.
+                    Assign suitability values strictly as HIGH, MEDIUM, or LOW based on match strength:
+                    - HIGH: strong match for preferred policy type, term, and/or stated goal
+                    - MEDIUM: partial or closer match (e.g., aligns with age/term or related protection needs)
+                    - LOW: broader eligible alternative from the catalog
                     Provide a concise, specific recommendation reason for each selected product.
                     """.formatted(
                     customerAge,
                     customerGoal != null && !customerGoal.isBlank() ? customerGoal : "General protection",
                     preferredTerm != null && !preferredTerm.isBlank() ? preferredTerm : "Flexible",
                     preferredPolicyType != null && !preferredPolicyType.isBlank() ? preferredPolicyType : "ANY",
-                    catalogJson
+                    catalogJson,
+                    targetCount
             );
 
             AiRecommendationOutput aiOutput = builder.build()
                     .prompt()
                     .system("You are an insurance product advisor for HealthDekho. "
                             + "Only recommend products present in the provided eligible catalog. "
-                            + "Never invent product codes or alter pricing.")
+                            + "Never invent product codes or alter pricing. "
+                            + "Always rank up to 3 eligible products including secondary/closer matches with distinct HIGH, MEDIUM, or LOW suitability labels.")
                     .user(userPrompt)
                     .call()
                     .entity(AiRecommendationOutput.class);
@@ -168,9 +176,31 @@ public class SpringAiRecommendationAdvisor {
                         ? item.reason().trim()
                         : "Aligned with your age profile and stated insurance goals.";
                 validated.add(new RecommendedChoice(matched, suitability, reason));
+                if (validated.size() >= targetCount) {
+                    break;
+                }
             }
 
-            return validated.isEmpty() ? Optional.empty() : Optional.of(validated);
+            if (validated.isEmpty()) {
+                return Optional.empty();
+            }
+
+            if (validated.size() < targetCount) {
+                List<InsuranceProduct> remaining = eligibleProducts.stream()
+                        .filter(p -> !seenProductIds.containsKey(p.getProductId()))
+                        .toList();
+                List<RecommendedChoice> supplemental = buildDeterministicRecommendations(
+                        customerAge,
+                        customerGoal,
+                        preferredTerm,
+                        preferredPolicyType,
+                        remaining,
+                        targetCount - validated.size()
+                );
+                validated.addAll(supplemental);
+            }
+
+            return Optional.of(validated);
         } catch (Exception ex) {
             log.warn("Spring AI Bedrock model invocation failed, using deterministic fallback: {}", ex.getMessage());
             return Optional.empty();
@@ -184,6 +214,24 @@ public class SpringAiRecommendationAdvisor {
             String preferredPolicyType,
             List<InsuranceProduct> eligibleProducts
     ) {
+        return buildDeterministicRecommendations(
+                customerAge,
+                customerGoal,
+                preferredTerm,
+                preferredPolicyType,
+                eligibleProducts,
+                3
+        );
+    }
+
+    private List<RecommendedChoice> buildDeterministicRecommendations(
+            int customerAge,
+            String customerGoal,
+            String preferredTerm,
+            String preferredPolicyType,
+            List<InsuranceProduct> eligibleProducts,
+            int maxResults
+    ) {
         Integer desiredTermYears = parsePreferredTermYears(preferredTerm);
         String goalsLower = customerGoal == null ? "" : customerGoal.toLowerCase(Locale.ROOT);
         String normalizedPrefType = preferredPolicyType == null ? "" : preferredPolicyType.trim().toUpperCase(Locale.ROOT);
@@ -192,12 +240,12 @@ public class SpringAiRecommendationAdvisor {
                 .map(product -> scoreProduct(product, customerAge, goalsLower, desiredTermYears, normalizedPrefType))
                 .sorted(Comparator.comparingInt(ScoredProduct::score).reversed()
                         .thenComparing(sp -> sp.product().getProductId()))
-                .limit(3)
+                .limit(maxResults)
                 .toList();
 
         return ranked.stream()
                 .map(sp -> {
-                    String level = sp.score() >= 50 ? "HIGH" : (sp.score() >= 25 ? "MEDIUM" : "LOW");
+                    String level = sp.score() >= 65 ? "HIGH" : (sp.score() >= 30 ? "MEDIUM" : "LOW");
                     return new RecommendedChoice(
                             sp.product(),
                             level + " — Recommended based on the customer goal and available product information.",

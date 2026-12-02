@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
 
-const ToastContext = createContext(null);
+const ToastActionsContext = createContext(null);
+const ToastListContext = createContext([]);
 
 export function ToastProvider({ children }) {
   const [toasts, setToasts] = useState([]);
@@ -29,9 +30,8 @@ export function ToastProvider({ children }) {
     [dismissToast]
   );
 
-  const api = useMemo(
+  const actions = useMemo(
     () => ({
-      toasts,
       showToast,
       dismissToast,
       success: (message, title = 'Success', extra = {}) =>
@@ -43,16 +43,24 @@ export function ToastProvider({ children }) {
       info: (message, title = 'Update', extra = {}) =>
         showToast({ type: 'info', title, message, ...extra }),
     }),
-    [toasts, showToast, dismissToast]
+    [showToast, dismissToast]
   );
 
-  return <ToastContext.Provider value={api}>{children}</ToastContext.Provider>;
+  return (
+    <ToastActionsContext.Provider value={actions}>
+      <ToastListContext.Provider value={toasts}>{children}</ToastListContext.Provider>
+    </ToastActionsContext.Provider>
+  );
 }
 
 export function useToast() {
-  const ctx = useContext(ToastContext);
+  const ctx = useContext(ToastActionsContext);
   if (!ctx) {
     throw new Error('useToast must be used inside ToastProvider');
   }
   return ctx;
+}
+
+export function useToastList() {
+  return useContext(ToastListContext);
 }

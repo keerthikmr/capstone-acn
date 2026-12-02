@@ -463,4 +463,80 @@ describe('HealthDekho UI Overhaul Component & Flow Tests', () => {
       ).toBe(true);
     });
   });
+
+  it('RecommendationsPage switches between history items without resetting back to the first item', async () => {
+    const historyItems = [
+      {
+        recommendationId: 2,
+        customerId: 1,
+        customerName: 'Rahul Sharma',
+        customerAge: 36,
+        customerGoal: 'Family health protection',
+        aiModel: 'global.anthropic.claude-haiku-4-5-20251001-v1:0',
+        recommendations: [
+          {
+            recommendationId: 2,
+            productId: 4,
+            productCode: 'HEALTH002',
+            policyName: 'Family Health Plan',
+            policyType: 'HEALTH',
+            policyTermYears: 5,
+            premiumFrequency: 'MONTHLY',
+            premiumAmount: 2000,
+            sumInsured: 1000000,
+            suitabilityDescription: 'HIGH',
+            recommendationReason: 'Strong health match.',
+            selectedForRegistration: false,
+          },
+        ],
+      },
+      {
+        recommendationId: 1,
+        customerId: 1,
+        customerName: 'Rahul Sharma',
+        customerAge: 36,
+        customerGoal: 'Long term life security',
+        aiModel: 'global.anthropic.claude-haiku-4-5-20251001-v1:0',
+        recommendations: [
+          {
+            recommendationId: 1,
+            productId: 1,
+            productCode: 'LIFE001',
+            policyName: 'Secure Life Plan',
+            policyType: 'LIFE',
+            policyTermYears: 10,
+            premiumFrequency: 'MONTHLY',
+            premiumAmount: 850,
+            sumInsured: 1000000,
+            suitabilityDescription: 'HIGH',
+            recommendationReason: 'Strong life match.',
+            selectedForRegistration: false,
+          },
+        ],
+      },
+    ];
+
+    apiClient.get.mockResolvedValue({ data: historyItems });
+
+    render(
+      <ThemeProvider>
+        <ToastProvider>
+          <ToastContainer />
+          <MemoryRouter>
+            <RecommendationsPage />
+          </MemoryRouter>
+        </ToastProvider>
+      </ThemeProvider>
+    );
+
+    expect(await screen.findByText('Family Health Plan')).toBeInTheDocument();
+    expect(apiClient.get).toHaveBeenCalledTimes(1);
+
+    // Click the second history item row
+    fireEvent.click(screen.getAllByText('Long term life security')[0]);
+
+    expect(await screen.findByText('Secure Life Plan')).toBeInTheDocument();
+    expect(screen.queryByText('Family Health Plan')).not.toBeInTheDocument();
+    expect(apiClient.get).toHaveBeenCalledTimes(1);
+  });
 });

@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { AlertCircle, AlertTriangle, CheckCircle2, Info, X } from 'lucide-react';
-import { useToast } from '../../context/ToastContext';
+import { useToast, useToastList } from '../../context/ToastContext';
 
 const ICONS = {
   success: CheckCircle2,
@@ -10,7 +10,8 @@ const ICONS = {
 };
 
 export default function ToastContainer() {
-  const { toasts, dismissToast } = useToast();
+  const toasts = useToastList();
+  const { dismissToast } = useToast();
 
   return (
     <div className="toast-viewport" aria-live="polite" aria-atomic="false">

@@ -122,6 +122,60 @@ class SpringAiRecommendationAdvisorTest {
         assertThat(fallback.choices()).hasSize(3);
         assertThat(fallback.choices().get(0).product().getProductCode()).isEqualTo("LIFE001");
         assertThat(fallback.choices().get(0).suitabilityDescription()).startsWith("HIGH");
+        assertThat(fallback.choices().get(1).suitabilityDescription()).startsWith("MEDIUM");
+        assertThat(fallback.choices().get(2).suitabilityDescription()).startsWith("LOW");
+    }
+
+    @Test
+    @DisplayName("AI-04: Supplements closer matches with HIGH/MEDIUM/LOW when live AI returns fewer than 3 plans")
+    @SuppressWarnings("unchecked")
+    void supplementsCloserMatchesWhenLiveAiReturnsSinglePlan() {
+        ChatClient.Builder builder = mock(ChatClient.Builder.class);
+        ChatClient chatClient = mock(ChatClient.class);
+        ChatClient.ChatClientRequestSpec requestSpec = mock(ChatClient.ChatClientRequestSpec.class);
+        ChatClient.CallResponseSpec callResponseSpec = mock(ChatClient.CallResponseSpec.class);
+
+        when(builder.build()).thenReturn(chatClient);
+        when(chatClient.prompt()).thenReturn(requestSpec);
+        when(requestSpec.system(anyString())).thenReturn(requestSpec);
+        when(requestSpec.user(anyString())).thenReturn(requestSpec);
+        when(requestSpec.call()).thenReturn(callResponseSpec);
+        when(callResponseSpec.entity(AiRecommendationOutput.class)).thenReturn(
+                new AiRecommendationOutput(List.of(
+                        new AiRecommendationOutput.AiRecommendedProductItem("HEALTH002", "HIGH", "Direct health match")
+                ))
+        );
+
+        ObjectProvider<ChatClient.Builder> provider = mock(ObjectProvider.class);
+        when(provider.getIfAvailable()).thenReturn(builder);
+
+        SpringAiRecommendationAdvisor advisor = new SpringAiRecommendationAdvisor(
+                provider,
+                new ObjectMapper(),
+                false,
+                "global.anthropic.claude-haiku-4-5-20251001-v1:0"
+        );
+
+        InsuranceProduct life = buildProduct(1L, "LIFE001", "Secure Life Plan", "LIFE", 10, 18, 60);
+        InsuranceProduct motor = buildProduct(3L, "MOTOR001", "Motor Shield Plan", "MOTOR", 1, 18, 80);
+        InsuranceProduct health2 = buildProduct(4L, "HEALTH002", "Family Health Plan", "HEALTH", 5, 18, 65);
+
+        SpringAiRecommendationAdvisor.AdvisorResult result = advisor.advise(
+                36,
+                "Looking for additional family health coverage",
+                "7 years",
+                "HEALTH",
+                List.of(life, motor, health2)
+        );
+
+        assertThat(result.modelName()).isEqualTo("global.anthropic.claude-haiku-4-5-20251001-v1:0");
+        assertThat(result.choices()).hasSize(3);
+        assertThat(result.choices().get(0).product().getProductCode()).isEqualTo("HEALTH002");
+        assertThat(result.choices().get(0).suitabilityDescription()).isEqualTo("HIGH");
+        assertThat(result.choices().get(1).product().getProductCode()).isEqualTo("LIFE001");
+        assertThat(result.choices().get(1).suitabilityDescription()).startsWith("MEDIUM");
+        assertThat(result.choices().get(2).product().getProductCode()).isEqualTo("MOTOR001");
+        assertThat(result.choices().get(2).suitabilityDescription()).startsWith("LOW");
     }
 
     private InsuranceProduct buildProduct(
