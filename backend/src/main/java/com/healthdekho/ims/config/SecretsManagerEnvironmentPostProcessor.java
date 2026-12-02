@@ -17,13 +17,16 @@ import software.amazon.awssdk.services.secretsmanager.model.GetSecretValueRespon
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.function.Function;
 
 /**
  * Loads database and application secrets from AWS Secrets Manager when running with the {@code prod}
  * profile (or when {@code SECRET_NAME} / {@code app.aws.secret-name} is configured).
- * Supports both AWS RDS-managed secret JSON keys ({@code host}, {@code port}, {@code dbname},
- * {@code username}, {@code password}) and Spring/custom keys ({@code DB_URL}, {@code DB_USERNAME},
- * {@code DB_PASSWORD}, {@code JWT_SECRET}, etc.).
+ * Supports AWS RDS-managed secret JSON keys ({@code host}, {@code port}, {@code dbname},
+ * {@code username}, {@code password}), Spring/custom keys ({@code DB_URL}, {@code SPRING_DATASOURCE_URL},
+ * {@code DB_USERNAME}, {@code SPRING_DATASOURCE_USERNAME}, {@code DB_PASSWORD},
+ * {@code SPRING_DATASOURCE_PASSWORD}, {@code JWT_SECRET}, etc.), and Bedrock AWS keys
+ * ({@code AWS_ACCESS_KEY_ID}, {@code AWS_SECRET_ACCESS_KEY}).
  */
 public class SecretsManagerEnvironmentPostProcessor implements EnvironmentPostProcessor, Ordered {
 
@@ -75,6 +78,19 @@ public class SecretsManagerEnvironmentPostProcessor implements EnvironmentPostPr
             return;
         }
 
+        Map<String, Object> resolvedProperties = resolvePropertiesFromSecret(secretMap, environment::getProperty);
+
+        if (!resolvedProperties.isEmpty()) {
+            environment.getPropertySources().addFirst(new MapPropertySource(PROPERTY_SOURCE_NAME, resolvedProperties));
+            log.info("Loaded " + resolvedProperties.size() + " configuration properties from AWS Secrets Manager secret '"
+                    + secretName + "' in region " + region + " (keys: " + resolvedProperties.keySet() + ").");
+        }
+    }
+
+    static Map<String, Object> resolvePropertiesFromSecret(
+            Map<String, Object> secretMap,
+            Function<String, String> existingPropertyLookup
+    ) {
         Map<String, Object> resolvedProperties = new LinkedHashMap<>();
 
         String jdbcUrl = resolveJdbcUrl(secretMap);
@@ -82,14 +98,66 @@ public class SecretsManagerEnvironmentPostProcessor implements EnvironmentPostPr
             resolvedProperties.put("spring.datasource.url", jdbcUrl);
         }
 
-        String username = firstValue(secretMap, "DB_USERNAME", "db_username", "username", "user", "spring.datasource.username");
+        String username = firstValue(
+                secretMap,
+                "DB_USERNAME",
+                "db_username",
+                "SPRING_DATASOURCE_USERNAME",
+                "spring_datasource_username",
+                "username",
+                "user",
+                "spring.datasource.username"
+        );
         if (username != null) {
             resolvedProperties.put("spring.datasource.username", username);
         }
 
-        String password = firstValue(secretMap, "DB_PASSWORD", "db_password", "password", "spring.datasource.password");
+        String password = firstValue(
+                secretMap,
+                "DB_PASSWORD",
+                "db_password",
+                "SPRING_DATASOURCE_PASSWORD",
+                "spring_datasource_password",
+                "password",
+                "spring.datasource.password"
+        );
         if (password != null) {
             resolvedProperties.put("spring.datasource.password", password);
+        }
+
+        String bedrockAccessKey = firstValue(
+                secretMap,
+                "SPRING_AI_BEDROCK_AWS_ACCESS_KEY",
+                "AWS_ACCESS_KEY_ID",
+                "aws_access_key_id",
+                "bedrock_aws_access_key",
+                "spring.ai.bedrock.aws.access-key"
+        );
+        String bedrockSecretKey = firstValue(
+                secretMap,
+                "SPRING_AI_BEDROCK_AWS_SECRET_KEY",
+                "AWS_SECRET_ACCESS_KEY",
+                "aws_secret_access_key",
+                "bedrock_aws_secret_key",
+                "spring.ai.bedrock.aws.secret-key"
+        );
+        String bedrockSessionToken = firstValue(
+                secretMap,
+                "SPRING_AI_BEDROCK_AWS_SESSION_TOKEN",
+                "AWS_SESSION_TOKEN",
+                "aws_session_token",
+                "bedrock_aws_session_token",
+                "spring.ai.bedrock.aws.session-token"
+        );
+        boolean hasExplicitBedrockAuth = !isBlank(existingPropertyLookup.apply("SPRING_AI_BEDROCK_AWS_ACCESS_KEY"))
+                || !isBlank(existingPropertyLookup.apply("SPRING_AI_BEDROCK_AWS_SECRET_KEY"))
+                || !isBlank(existingPropertyLookup.apply("AWS_BEARER_TOKEN_BEDROCK"));
+        if (!hasExplicitBedrockAuth && bedrockAccessKey != null && bedrockSecretKey != null) {
+            resolvedProperties.put("spring.ai.bedrock.aws.access-key", bedrockAccessKey);
+            resolvedProperties.put("spring.ai.bedrock.aws.secret-key", bedrockSecretKey);
+            if (bedrockSessionToken != null) {
+                resolvedProperties.put("spring.ai.bedrock.aws.session-token", bedrockSessionToken);
+            }
         }
 
         String jwtSecret = firstValue(secretMap, "JWT_SECRET", "jwt_secret", "jwtSecret", "app.jwt.secret");
@@ -106,7 +174,7 @@ public class SecretsManagerEnvironmentPostProcessor implements EnvironmentPostPr
                 "adminPassword",
                 "app.admin.password"
         );
-        if (adminPassword != null && isBlank(environment.getProperty("ADMIN_PASSWORD"))) {
+        if (adminPassword != null && isBlank(existingPropertyLookup.apply("ADMIN_PASSWORD"))) {
             resolvedProperties.put("app.admin.password", adminPassword);
         }
 
@@ -116,21 +184,17 @@ public class SecretsManagerEnvironmentPostProcessor implements EnvironmentPostPr
                 "bedrock_converse_model",
                 "spring.ai.bedrock.converse.chat.options.model"
         );
-        if (bedrockModel != null && isBlank(environment.getProperty("BEDROCK_CONVERSE_MODEL"))) {
+        if (bedrockModel != null && isBlank(existingPropertyLookup.apply("BEDROCK_CONVERSE_MODEL"))) {
             resolvedProperties.put("spring.ai.bedrock.converse.chat.options.model", bedrockModel);
             resolvedProperties.put("app.ai.model-name", bedrockModel);
         }
 
         String corsOrigins = firstValue(secretMap, "CORS_ALLOWED_ORIGINS", "cors_allowed_origins", "app.cors.allowed-origins");
-        if (corsOrigins != null && isBlank(environment.getProperty("CORS_ALLOWED_ORIGINS"))) {
+        if (corsOrigins != null && isBlank(existingPropertyLookup.apply("CORS_ALLOWED_ORIGINS"))) {
             resolvedProperties.put("app.cors.allowed-origins", corsOrigins);
         }
 
-        if (!resolvedProperties.isEmpty()) {
-            environment.getPropertySources().addFirst(new MapPropertySource(PROPERTY_SOURCE_NAME, resolvedProperties));
-            log.info("Loaded " + resolvedProperties.size() + " configuration properties from AWS Secrets Manager secret '"
-                    + secretName + "' in region " + region + " (keys: " + resolvedProperties.keySet() + ").");
-        }
+        return resolvedProperties;
     }
 
     private Map<String, Object> fetchSecretJson(String secretName, String region) {
@@ -161,6 +225,8 @@ public class SecretsManagerEnvironmentPostProcessor implements EnvironmentPostPr
                 secretMap,
                 "DB_URL",
                 "db_url",
+                "SPRING_DATASOURCE_URL",
+                "spring_datasource_url",
                 "url",
                 "jdbcUrl",
                 "jdbc_url",
