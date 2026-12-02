@@ -83,6 +83,25 @@ export function getTodayLocalIso() {
   return `${year}-${month}-${day}`;
 }
 
+export function isFutureIsoDate(dateStr, referenceDateStr = getTodayLocalIso()) {
+  if (!dateStr || !referenceDateStr) return false;
+  const parts = dateStr.split('-').map(Number);
+  const refParts = referenceDateStr.split('-').map(Number);
+  if (
+    parts.length !== 3 ||
+    refParts.length !== 3 ||
+    parts.some(Number.isNaN) ||
+    refParts.some(Number.isNaN)
+  ) {
+    return false;
+  }
+  const [y, m, d] = parts;
+  const [ry, rm, rd] = refParts;
+  if (y !== ry) return y > ry;
+  if (m !== rm) return m > rm;
+  return d > rd;
+}
+
 export function calculateAgeFromDob(dobStr) {
   return calculateAgeOnDate(dobStr, getTodayLocalIso());
 }

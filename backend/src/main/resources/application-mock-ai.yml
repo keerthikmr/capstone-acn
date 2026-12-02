@@ -1,4 +1,9 @@
 # Local offline AI fallback profile when no live LLM API key is configured
+spring:
+  ai:
+    model:
+      chat: none
+
 app:
   ai:
     mock-enabled: true

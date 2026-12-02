@@ -127,7 +127,41 @@ class HealthDekhoIntegrationTest {
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(futureDobRequest)))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.dateOfBirth", containsString("future")));
+
+        // Edited DOB for age 70 restricts recommendations strictly to plans eligible at age 70 (MOTOR001: 18-80)
+        RecommendationRequestDto seniorDobRequest = new RecommendationRequestDto(
+                LocalDate.now().minusYears(70),
+                "Comprehensive coverage",
+                "5 years",
+                null
+        );
+        mockMvc.perform(post("/api/recommendations")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(seniorDobRequest)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.customerAge", is(70)))
+                .andExpect(jsonPath("$.recommendations", hasSize(1)))
+                .andExpect(jsonPath("$.recommendations[0].productCode", is("MOTOR001")));
+
+        // Edited DOB with no eligible policies (age 10 and age 85) returns 400 with descriptive error
+        mockMvc.perform(post("/api/recommendations")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new RecommendationRequestDto(LocalDate.now().minusYears(10), "Health", "5 years", null))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message", containsString("No eligible insurance policies are available for age 10 years.")));
+
+        mockMvc.perform(post("/api/recommendations")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new RecommendationRequestDto(LocalDate.now().minusYears(85), "Health", "5 years", null))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message", containsString("No eligible insurance policies are available for age 85 years.")));
 
         RecommendationRequestDto validRequest = new RecommendationRequestDto(
                 null,

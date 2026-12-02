@@ -6,11 +6,20 @@ spring:
 
   ai:
     model:
-      chat: none
+      chat: bedrock-converse
+    bedrock:
+      aws:
+        region: ${AWS_REGION:ap-south-1}
+      converse:
+        chat:
+          options:
+            model: ${BEDROCK_CONVERSE_MODEL:global.anthropic.claude-haiku-4-5-20251001-v1:0}
+            temperature: 0.2
 
 app:
   ai:
-    mock-enabled: ${AI_MOCK_ENABLED:true}
+    mock-enabled: ${AI_MOCK_ENABLED:false}
+    model-name: ${BEDROCK_CONVERSE_MODEL:global.anthropic.claude-haiku-4-5-20251001-v1:0}
 
 logging:
   level:

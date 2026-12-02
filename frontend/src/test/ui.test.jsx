@@ -14,6 +14,7 @@ import PolicyCalculatorReceipt from '../components/widgets/PolicyCalculatorRecei
 import LoginPage from '../pages/LoginPage';
 import DashboardPage from '../pages/DashboardPage';
 import PolicyRegistrationPage from '../pages/PolicyRegistrationPage';
+import RecommendationsPage from '../pages/RecommendationsPage';
 import apiClient from '../api/client';
 
 const mockLogin = vi.fn();
@@ -368,5 +369,98 @@ describe('HealthDekho UI Overhaul Component & Flow Tests', () => {
 
     expect(screen.getByText('Installment #3 Due')).toBeInTheDocument();
     expect(screen.getByText('Health Plus Plan')).toBeInTheDocument();
+  });
+
+  it('RecommendationsPage uses edited DOB, rejects future dates, and displays ineligible-age error', async () => {
+    apiClient.get.mockResolvedValue({ data: [] });
+    apiClient.post
+      .mockResolvedValueOnce({
+        data: {
+          recommendationId: 501,
+          customerId: 1,
+          customerName: 'Rahul Sharma',
+          customerAge: 70,
+          customerGoal: 'Comprehensive protection',
+          aiModel: 'global.anthropic.claude-haiku-4-5-20251001-v1:0',
+          recommendations: [
+            {
+              recommendationId: 501,
+              productId: 3,
+              productCode: 'MOTOR001',
+              policyName: 'Motor Shield Plan',
+              policyType: 'MOTOR',
+              policyTermYears: 1,
+              premiumFrequency: 'MONTHLY',
+              premiumAmount: 1500,
+              sumInsured: 500000,
+              suitabilityDescription: 'HIGH',
+              recommendationReason: 'Eligible up to age 80.',
+              selectedForRegistration: false,
+            },
+          ],
+        },
+      })
+      .mockRejectedValueOnce({
+        response: {
+          status: 400,
+          data: {
+            message: 'No eligible insurance policies are available for age 10 years.',
+          },
+        },
+      });
+
+    render(
+      <ThemeProvider>
+        <ToastProvider>
+          <ToastContainer />
+          <MemoryRouter>
+            <RecommendationsPage />
+          </MemoryRouter>
+        </ToastProvider>
+      </ThemeProvider>
+    );
+
+    const dobInput = await screen.findByLabelText('Date of Birth');
+    const submitBtn = screen.getByRole('button', { name: /Generate AI Recommendations/i });
+
+    // Future date is blocked in UI and cannot submit
+    const futureDate = '2099-01-01';
+    fireEvent.change(dobInput, { target: { value: futureDate } });
+    expect(screen.getByText('Invalid DOB')).toBeInTheDocument();
+    expect(screen.getByText('Date of birth cannot be in the future.')).toBeInTheDocument();
+    expect(submitBtn).toBeDisabled();
+    fireEvent.submit(dobInput.closest('form'));
+    expect(apiClient.post).not.toHaveBeenCalled();
+
+    // Valid edited DOB (age 70) submits that DOB and renders age-specific recommendation
+    const now = new Date();
+    const dob70 = `${now.getFullYear() - 70}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    fireEvent.change(dobInput, { target: { value: dob70 } });
+    expect(submitBtn).not.toBeDisabled();
+    expect(screen.getByText(/Previewing age/i)).toHaveTextContent('Previewing age 70 yrs.');
+
+    fireEvent.click(submitBtn);
+    await waitFor(() => {
+      expect(apiClient.post).toHaveBeenCalledWith(
+        '/recommendations',
+        expect.objectContaining({ dateOfBirth: dob70 })
+      );
+    });
+    expect(await screen.findByText('Motor Shield Plan')).toBeInTheDocument();
+    expect(screen.getByText(/Age 70 yrs/)).toBeInTheDocument();
+
+    // Ineligible age (e.g., age 10) displays backend error message
+    const dob10 = `${now.getFullYear() - 10}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    fireEvent.change(dobInput, { target: { value: dob10 } });
+    fireEvent.click(submitBtn);
+
+    await waitFor(() => {
+      const alerts = screen.getAllByRole('alert');
+      expect(
+        alerts.some((el) =>
+          el.textContent.includes('No eligible insurance policies are available for age 10 years.')
+        )
+      ).toBe(true);
+    });
   });
 });

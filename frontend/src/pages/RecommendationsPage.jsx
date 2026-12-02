@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -24,6 +24,7 @@ import {
   formatFrequency,
   formatTerm,
   getTodayLocalIso,
+  isFutureIsoDate,
 } from '../utils/formatters';
 
 const CATEGORY_CARDS = [
@@ -60,6 +61,7 @@ export default function RecommendationsPage() {
   const navigate = useNavigate();
 
   const [dateOfBirth, setDateOfBirth] = useState(user?.dateOfBirth || '');
+  const dobInitializedRef = useRef(Boolean(user?.dateOfBirth));
   const [customerGoal, setCustomerGoal] = useState('');
   const [preferredTerm, setPreferredTerm] = useState('');
   const [preferredPolicyType, setPreferredPolicyType] = useState('');
@@ -71,7 +73,7 @@ export default function RecommendationsPage() {
   const [error, setError] = useState('');
 
   const todayIso = getTodayLocalIso();
-  const isFutureDob = Boolean(dateOfBirth && dateOfBirth > todayIso);
+  const isFutureDob = Boolean(dateOfBirth && isFutureIsoDate(dateOfBirth, todayIso));
   const calculatedAge = isFutureDob ? null : calculateAgeFromDob(dateOfBirth);
 
   const isDobOverridden = Boolean(
@@ -79,10 +81,11 @@ export default function RecommendationsPage() {
   );
 
   useEffect(() => {
-    if (user?.dateOfBirth && !dateOfBirth) {
+    if (user?.dateOfBirth && !dobInitializedRef.current) {
       setDateOfBirth(user.dateOfBirth);
+      dobInitializedRef.current = true;
     }
-  }, [user?.dateOfBirth, dateOfBirth]);
+  }, [user?.dateOfBirth]);
 
   useEffect(() => {
     let active = true;
@@ -117,7 +120,7 @@ export default function RecommendationsPage() {
     e.preventDefault();
     setError('');
 
-    if (dateOfBirth && dateOfBirth > todayIso) {
+    if (isFutureDob) {
       const msg = 'Date of birth cannot be in the future.';
       setError(msg);
       toast.error(msg, 'Invalid Date of Birth');
@@ -205,7 +208,10 @@ export default function RecommendationsPage() {
                   className={`has-left-icon ${isFutureDob ? 'field-invalid' : ''}`}
                   value={dateOfBirth}
                   max={todayIso}
-                  onChange={(e) => setDateOfBirth(e.target.value)}
+                  onChange={(e) => {
+                    setDateOfBirth(e.target.value);
+                    if (error) setError('');
+                  }}
                 />
               </div>
               {isFutureDob && (

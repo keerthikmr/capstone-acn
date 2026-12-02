@@ -78,12 +78,27 @@ public class RecommendationService {
                 .map(policy -> policy.getProduct().getProductId())
                 .collect(Collectors.toSet());
 
-        List<InsuranceProduct> eligibleProducts = productRepository.findByActiveTrueOrderByProductIdAsc()
+        List<InsuranceProduct> ageEligibleProducts = productRepository.findByActiveTrueOrderByProductIdAsc()
                 .stream()
-                .filter(product -> !registeredProductIds.contains(product.getProductId()))
                 .filter(product -> customerAge >= product.getMinEntryAge()
                         && customerAge <= product.getMaxEntryAge())
                 .toList();
+
+        if (ageEligibleProducts.isEmpty()) {
+            throw new BusinessValidationException(
+                    "No eligible insurance policies are available for age %d years.".formatted(customerAge)
+            );
+        }
+
+        List<InsuranceProduct> eligibleProducts = ageEligibleProducts.stream()
+                .filter(product -> !registeredProductIds.contains(product.getProductId()))
+                .toList();
+
+        if (eligibleProducts.isEmpty()) {
+            throw new BusinessValidationException(
+                    "All eligible insurance policies for age %d years are already registered.".formatted(customerAge)
+            );
+        }
 
         SpringAiRecommendationAdvisor.AdvisorResult advisorResult = recommendationAdvisor.advise(
                 customerAge,
