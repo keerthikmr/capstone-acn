@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.healthdekho.ims.ai.ClaimAssessmentTools;
 import com.healthdekho.ims.dto.ClaimDecisionRequest;
 import com.healthdekho.ims.dto.ClaimRegistrationRequest;
+import com.healthdekho.ims.dto.CreateManagedCustomerRequest;
 import com.healthdekho.ims.dto.DocumentVerificationRequest;
 import com.healthdekho.ims.dto.InstallmentPaymentRequestItem;
 import com.healthdekho.ims.dto.LoginRequest;
@@ -12,6 +13,7 @@ import com.healthdekho.ims.dto.PolicyRegistrationRequest;
 import com.healthdekho.ims.dto.PremiumPaymentRequest;
 import com.healthdekho.ims.dto.RecommendationRequestDto;
 import com.healthdekho.ims.dto.SignupRequest;
+import com.healthdekho.ims.dto.UpdateManagedCustomerRequest;
 import com.healthdekho.ims.entity.ClaimStatus;
 import com.healthdekho.ims.entity.DocumentStatus;
 import com.healthdekho.ims.entity.PolicyType;
@@ -37,9 +39,11 @@ import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -545,6 +549,374 @@ class HealthDekhoIntegrationTest {
         // Verify ClaimAssessmentTools snapshots work against PDF schema
         var docSnapshot = claimAssessmentTools.getDocumentStatus(claimNumber);
         org.assertj.core.api.Assertions.assertThat(docSnapshot.documentVerified()).isTrue();
+    }
+
+    @Test
+    @DisplayName("CUST-01: Account holder can manage multiple customers with per-customer product/policy/claim isolation")
+    void accountHolderCanManageMultipleCustomersWithPerCustomerDuplicateChecks() throws Exception {
+        String aaravToken = loginAs("aarav.sharma@example.com");
+        String meeraToken = loginAs("meera.iyer@example.com");
+
+        // Duplicate of account holder (name + DOB) must fail with 409 Conflict
+        mockMvc.perform(post("/api/customers")
+                        .header("Authorization", "Bearer " + aaravToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new CreateManagedCustomerRequest(
+                                "  aarav   sharma ",
+                                LocalDate.of(1990, 4, 15),
+                                "9876501001",
+                                null
+                        ))))
+                .andExpect(status().isConflict());
+
+        // Add dependent customer (eligible for HD-TERM-001)
+        MvcResult createdCust = mockMvc.perform(post("/api/customers")
+                        .header("Authorization", "Bearer " + aaravToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new CreateManagedCustomerRequest(
+                                "Vivaan Sharma",
+                                LocalDate.of(2006, 5, 10),
+                                "9876501099",
+                                null
+                        ))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.fullName", is("Vivaan Sharma")))
+                .andExpect(jsonPath("$.self", is(false)))
+                .andReturn();
+
+        long vivaanId = objectMapper.readTree(createdCust.getResponse().getContentAsString())
+                .get("customerId").asLong();
+
+        // Duplicate dependent (same name + DOB) under same account must fail with 409 Conflict
+        mockMvc.perform(post("/api/customers")
+                        .header("Authorization", "Bearer " + aaravToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new CreateManagedCustomerRequest(
+                                "vivaan sharma",
+                                LocalDate.of(2006, 5, 10),
+                                "9876501088",
+                                null
+                        ))))
+                .andExpect(status().isConflict());
+
+        // HD-TERM-001 (2001) is already owned by Aarav, but available for Vivaan
+        mockMvc.perform(get("/api/products/available")
+                        .param("customerId", String.valueOf(vivaanId))
+                        .header("Authorization", "Bearer " + aaravToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].productCode", hasItem("HD-TERM-001")));
+
+        // Generate recommendation specifically for Vivaan
+        mockMvc.perform(post("/api/recommendations")
+                        .header("Authorization", "Bearer " + aaravToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new RecommendationRequestDto(
+                                null,
+                                "Long-term protection",
+                                "20 years",
+                                PolicyType.TERM,
+                                vivaanId
+                        ))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.customerId", is((int) vivaanId)))
+                .andExpect(jsonPath("$.customerName", is("Vivaan Sharma")));
+
+        // Register HD-TERM-001 (2001) for Vivaan -> succeeds (duplicate check is per-customer)
+        MvcResult childPolicy = mockMvc.perform(post("/api/policies")
+                        .header("Authorization", "Bearer " + aaravToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new PolicyRegistrationRequest(
+                                2001L,
+                                LocalDate.now(),
+                                null,
+                                vivaanId
+                        ))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.customerName", is("Vivaan Sharma")))
+                .andReturn();
+
+        String childPolicyNumber = objectMapper.readTree(childPolicy.getResponse().getContentAsString())
+                .get("policyNumber").asText();
+
+        // Registering HD-TERM-001 again for Vivaan must fail with 409 Conflict
+        mockMvc.perform(post("/api/policies")
+                        .header("Authorization", "Bearer " + aaravToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new PolicyRegistrationRequest(
+                                2001L,
+                                LocalDate.now(),
+                                null,
+                                vivaanId
+                        ))))
+                .andExpect(status().isConflict());
+
+        // Account holder sees Vivaan's policy on dashboard, search, payments, and can file claims
+        mockMvc.perform(get("/api/dashboard/policies")
+                        .header("Authorization", "Bearer " + aaravToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].customerName", hasItem("Vivaan Sharma")));
+
+        mockMvc.perform(get("/api/policies/search")
+                        .param("customerName", "Vivaan")
+                        .header("Authorization", "Bearer " + aaravToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content", hasSize(1)))
+                .andExpect(jsonPath("$.content[0].policyNumber", is(childPolicyNumber)));
+
+        mockMvc.perform(get("/api/payments/policies/" + childPolicyNumber)
+                        .header("Authorization", "Bearer " + aaravToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.customerName", is("Vivaan Sharma")));
+
+        MvcResult childClaim = mockMvc.perform(post("/api/claims")
+                        .header("Authorization", "Bearer " + aaravToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new ClaimRegistrationRequest(
+                                childPolicyNumber,
+                                LocalDate.now(),
+                                new BigDecimal("50000.00"),
+                                "Dependent claim submission.",
+                                false
+                        ))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.customerId", is((int) vivaanId)))
+                .andReturn();
+        String childClaimNumber = objectMapper.readTree(childClaim.getResponse().getContentAsString())
+                .get("claimNumber").asText();
+
+        mockMvc.perform(get("/api/claims")
+                        .header("Authorization", "Bearer " + aaravToken)
+                        .param("claimNumber", childClaimNumber))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content", hasSize(1)))
+                .andExpect(jsonPath("$.content[0].customerId", is((int) vivaanId)));
+
+        // Unrelated account holder (Meera) must get 403 Forbidden for Vivaan's customerId, policy, and claim
+        mockMvc.perform(get("/api/products/available")
+                        .param("customerId", String.valueOf(vivaanId))
+                        .header("Authorization", "Bearer " + meeraToken))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/payments/policies/" + childPolicyNumber)
+                        .header("Authorization", "Bearer " + meeraToken))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/claims/" + childClaimNumber)
+                        .header("Authorization", "Bearer " + meeraToken))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("CUST-02: Account holder can edit and remove self and managed customers with guards")
+    void accountHolderCanEditAndRemoveSelfAndManagedCustomersWithGuards() throws Exception {
+        String aaravToken = loginAs("aarav.sharma@example.com");
+
+        MvcResult firstDep = mockMvc.perform(post("/api/customers")
+                        .header("Authorization", "Bearer " + aaravToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new CreateManagedCustomerRequest(
+                                "Ananya Sharma",
+                                LocalDate.of(2005, 3, 14),
+                                "9876501055",
+                                null
+                        ))))
+                .andExpect(status().isCreated())
+                .andReturn();
+        long ananyaId = objectMapper.readTree(firstDep.getResponse().getContentAsString()).get("customerId").asLong();
+
+        // Editing Ananya to match Aarav's own name + DOB must fail with 409 Conflict
+        mockMvc.perform(put("/api/customers/" + ananyaId)
+                        .header("Authorization", "Bearer " + aaravToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new UpdateManagedCustomerRequest(
+                                "Aarav Sharma",
+                                LocalDate.of(1990, 4, 15),
+                                "9876501055",
+                                null
+                        ))))
+                .andExpect(status().isConflict());
+
+        // Valid edit of Ananya
+        mockMvc.perform(put("/api/customers/" + ananyaId)
+                        .header("Authorization", "Bearer " + aaravToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new UpdateManagedCustomerRequest(
+                                "Ananya K Sharma",
+                                LocalDate.of(2005, 3, 14),
+                                "9876501066",
+                                "ananya.k@example.com"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.customer.fullName", is("Ananya K Sharma")))
+                .andExpect(jsonPath("$.customer.phone", is("9876501066")));
+
+        // Cannot remove self while managed dependents still exist
+        mockMvc.perform(delete("/api/customers/1001")
+                        .header("Authorization", "Bearer " + aaravToken))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message", containsString("managed customers before removing")));
+
+        // Remove Ananya (has 0 policies) -> succeeds
+        mockMvc.perform(delete("/api/customers/" + ananyaId)
+                        .header("Authorization", "Bearer " + aaravToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accountRemoved", is(false)));
+
+        // Edit self (Rohan) including email -> returns refreshedToken that works on /api/auth/me
+        String rohanToken = loginAs("rohan.verma@example.com");
+        MvcResult selfEdit = mockMvc.perform(put("/api/customers/1003")
+                        .header("Authorization", "Bearer " + rohanToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new UpdateManagedCustomerRequest(
+                                "Rohan K Verma",
+                                LocalDate.of(2000, 1, 10),
+                                "9876501999",
+                                "rohan.updated@example.com"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.customer.fullName", is("Rohan K Verma")))
+                .andExpect(jsonPath("$.refreshedToken").isNotEmpty())
+                .andReturn();
+
+        String newRohanToken = objectMapper.readTree(selfEdit.getResponse().getContentAsString())
+                .get("refreshedToken").asText();
+
+        mockMvc.perform(get("/api/auth/me")
+                        .header("Authorization", "Bearer " + newRohanToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.email", is("rohan.updated@example.com")))
+                .andExpect(jsonPath("$.fullName", is("Rohan K Verma")));
+
+        // Remove self (Rohan, 0 policies, 0 dependents) -> succeeds and disables login
+        mockMvc.perform(delete("/api/customers/1003")
+                        .header("Authorization", "Bearer " + newRohanToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accountRemoved", is(true)));
+
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new LoginRequest("rohan.updated@example.com", "Password@123"))))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("CUST-03: Policy deregistration cross-check blocks removal and preserves cancelled history")
+    void policyDeregistrationCustomerRemovalCrossCheckWorksEndToEnd() throws Exception {
+        String aaravToken = loginAs("aarav.sharma@example.com");
+
+        // 1. Dependent with unpaid policy -> removal blocked -> deregister (DELETED) -> removal succeeds
+        MvcResult dep1Res = mockMvc.perform(post("/api/customers")
+                        .header("Authorization", "Bearer " + aaravToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new CreateManagedCustomerRequest(
+                                "Riya Sharma",
+                                LocalDate.of(1998, 7, 15),
+                                "9876501881",
+                                null
+                        ))))
+                .andExpect(status().isCreated())
+                .andReturn();
+        long riyaId = objectMapper.readTree(dep1Res.getResponse().getContentAsString()).get("customerId").asLong();
+
+        MvcResult riyaPolRes = mockMvc.perform(post("/api/policies")
+                        .header("Authorization", "Bearer " + aaravToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new PolicyRegistrationRequest(
+                                2002L,
+                                LocalDate.now().minusDays(45),
+                                null,
+                                riyaId
+                        ))))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String riyaPolicyNumber = objectMapper.readTree(riyaPolRes.getResponse().getContentAsString())
+                .get("policyNumber").asText();
+
+        mockMvc.perform(get("/api/dashboard/timeline")
+                        .header("Authorization", "Bearer " + aaravToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.pastGraceCount", greaterThan(0)))
+                .andExpect(jsonPath("$.items[?(@.policyNumber=='" + riyaPolicyNumber + "')].stage", hasItem("PAST_GRACE")));
+
+        mockMvc.perform(delete("/api/customers/" + riyaId)
+                        .header("Authorization", "Bearer " + aaravToken))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message", containsString(riyaPolicyNumber)))
+                .andExpect(jsonPath("$.message", containsString("de-register")));
+
+        mockMvc.perform(post("/api/policies/" + riyaPolicyNumber + "/deregister")
+                        .header("Authorization", "Bearer " + aaravToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.action", is("DELETED")));
+
+        mockMvc.perform(delete("/api/customers/" + riyaId)
+                        .header("Authorization", "Bearer " + aaravToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accountRemoved", is(false)));
+
+        // 2. Dependent with a payment -> deregister marks CANCELLED -> removal archives dependent
+        MvcResult dep2Res = mockMvc.perform(post("/api/customers")
+                        .header("Authorization", "Bearer " + aaravToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new CreateManagedCustomerRequest(
+                                "Dev Sharma",
+                                LocalDate.of(1996, 3, 20),
+                                "9876501882",
+                                null
+                        ))))
+                .andExpect(status().isCreated())
+                .andReturn();
+        long devId = objectMapper.readTree(dep2Res.getResponse().getContentAsString()).get("customerId").asLong();
+
+        MvcResult devPolRes = mockMvc.perform(post("/api/policies")
+                        .header("Authorization", "Bearer " + aaravToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new PolicyRegistrationRequest(
+                                2001L,
+                                LocalDate.now(),
+                                null,
+                                devId
+                        ))))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String devPolicyNumber = objectMapper.readTree(devPolRes.getResponse().getContentAsString())
+                .get("policyNumber").asText();
+
+        JsonNode devSchedule = objectMapper.readTree(
+                mockMvc.perform(get("/api/payments/policies/" + devPolicyNumber)
+                                .header("Authorization", "Bearer " + aaravToken))
+                        .andExpect(status().isOk())
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString()
+        );
+        long inst1Id = devSchedule.get("installments").get(0).get("installmentId").asLong();
+
+        mockMvc.perform(post("/api/payments")
+                        .header("Authorization", "Bearer " + aaravToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new PremiumPaymentRequest(
+                                devPolicyNumber,
+                                "UPI",
+                                LocalDate.now(),
+                                List.of(new InstallmentPaymentRequestItem(inst1Id, new BigDecimal("500.00")))
+                        ))))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/policies/" + devPolicyNumber + "/deregister")
+                        .header("Authorization", "Bearer " + aaravToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.action", is("CANCELLED")));
+
+        mockMvc.perform(delete("/api/customers/" + devId)
+                        .header("Authorization", "Bearer " + aaravToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/customers")
+                        .header("Authorization", "Bearer " + aaravToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].customerId", not(hasItem((int) devId))));
     }
 
     private String loginAs(String email) throws Exception {

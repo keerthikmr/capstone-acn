@@ -17,7 +17,6 @@ import com.healthdekho.ims.exception.DuplicatePolicyException;
 import com.healthdekho.ims.exception.ResourceNotFoundException;
 import com.healthdekho.ims.repository.AiRecommendationItemRepository;
 import com.healthdekho.ims.repository.CustomerPolicyRepository;
-import com.healthdekho.ims.repository.CustomerRepository;
 import com.healthdekho.ims.repository.InsuranceClaimRepository;
 import com.healthdekho.ims.repository.InsuranceProductRepository;
 import com.healthdekho.ims.repository.PremiumInstallmentRepository;
@@ -45,7 +44,7 @@ import java.util.stream.Collectors;
 public class PolicyService {
 
     private final CustomerPolicyRepository customerPolicyRepository;
-    private final CustomerRepository customerRepository;
+    private final CustomerManagementService customerManagementService;
     private final InsuranceProductRepository productRepository;
     private final AiRecommendationItemRepository recommendationItemRepository;
     private final PremiumInstallmentRepository installmentRepository;
@@ -54,7 +53,7 @@ public class PolicyService {
 
     public PolicyService(
             CustomerPolicyRepository customerPolicyRepository,
-            CustomerRepository customerRepository,
+            CustomerManagementService customerManagementService,
             InsuranceProductRepository productRepository,
             AiRecommendationItemRepository recommendationItemRepository,
             PremiumInstallmentRepository installmentRepository,
@@ -62,7 +61,7 @@ public class PolicyService {
             InsuranceClaimRepository claimRepository
     ) {
         this.customerPolicyRepository = customerPolicyRepository;
-        this.customerRepository = customerRepository;
+        this.customerManagementService = customerManagementService;
         this.productRepository = productRepository;
         this.recommendationItemRepository = recommendationItemRepository;
         this.installmentRepository = installmentRepository;
@@ -71,25 +70,27 @@ public class PolicyService {
     }
 
     @Transactional(readOnly = true)
-    public List<CustomerPolicySummaryDto> getCustomerDashboardPolicies(Long customerId) {
-        if (customerId == null || customerId <= 0L) {
+    public List<CustomerPolicySummaryDto> getCustomerDashboardPolicies(Long accountCustomerId) {
+        List<Long> authorizedIds = customerManagementService.getAuthorizedCustomerIds(accountCustomerId);
+        if (authorizedIds.isEmpty()) {
             return List.of();
         }
-        return customerPolicyRepository.findByCustomerCustomerIdOrderByCreatedAtDesc(customerId)
+        return customerPolicyRepository.findByCustomerCustomerIdInOrderByCreatedAtDesc(authorizedIds)
                 .stream()
                 .map(this::toSummaryDto)
                 .toList();
     }
 
     @Transactional(readOnly = true)
-    public DashboardTimelineDto getDashboardTimeline(Long customerId) {
+    public DashboardTimelineDto getDashboardTimeline(Long accountCustomerId) {
         LocalDate today = LocalDate.now();
-        if (customerId == null || customerId <= 0L) {
+        List<Long> authorizedIds = customerManagementService.getAuthorizedCustomerIds(accountCustomerId);
+        if (authorizedIds.isEmpty()) {
             return new DashboardTimelineDto(today, 0, 0, 0, 0, BigDecimal.ZERO, List.of());
         }
 
         List<CustomerPolicy> policies = customerPolicyRepository
-                .findByCustomerCustomerIdOrderByCreatedAtDesc(customerId)
+                .findByCustomerCustomerIdInOrderByCreatedAtDesc(authorizedIds)
                 .stream()
                 .filter(p -> p.getStatus() != PolicyStatus.CANCELLED && p.getStatus() != PolicyStatus.LAPSED)
                 .toList();
@@ -259,7 +260,7 @@ public class PolicyService {
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Policy not found with identifier: " + policyNumber.trim()));
 
-        if (!user.isAdmin() && !policy.getCustomer().getCustomerId().equals(user.getCustomerId())) {
+        if (!customerManagementService.canAccessCustomer(user, policy.getCustomer())) {
             throw new AccessDeniedException(
                     "You are not authorized to de-register policy " + policy.getPolicyNumber());
         }
@@ -316,12 +317,8 @@ public class PolicyService {
     }
 
     @Transactional
-    public PolicyRegistrationResponse registerPolicy(Long customerId, PolicyRegistrationRequest request) {
-        if (customerId == null || customerId <= 0L) {
-            throw new BusinessValidationException("Sign in with a customer account to register a policy.");
-        }
-        Customer customer = customerRepository.findById(customerId)
-                .orElseThrow(() -> new ResourceNotFoundException("Customer not found for ID: " + customerId));
+    public PolicyRegistrationResponse registerPolicy(Long accountCustomerId, PolicyRegistrationRequest request) {
+        Customer customer = customerManagementService.resolveTargetCustomer(accountCustomerId, request.customerId());
 
         InsuranceProduct product = productRepository.findByProductIdAndActiveTrue(request.productId())
                 .orElseThrow(() -> new ResourceNotFoundException(
@@ -390,7 +387,7 @@ public class PolicyService {
         }
 
         CustomerPolicy savedPolicy = customerPolicyRepository.save(policy);
-        markRecommendationItemSelectedIfPresent(customerId, product.getProductId(), request.recommendationItemId());
+        markRecommendationItemSelectedIfPresent(accountCustomerId, product.getProductId(), request.recommendationItemId());
 
         return new PolicyRegistrationResponse(
                 savedPolicy.getPolicyId(),
@@ -440,15 +437,19 @@ public class PolicyService {
     }
 
     private void markRecommendationItemSelectedIfPresent(
-            Long customerId,
+            Long accountCustomerId,
             Long productId,
             Long recommendationItemId
     ) {
         if (recommendationItemId == null) {
             return;
         }
+        List<Long> authorizedIds = customerManagementService.getAuthorizedCustomerIds(accountCustomerId);
+        if (authorizedIds.isEmpty()) {
+            return;
+        }
         recommendationItemRepository
-                .findByRecommendationItemIdAndRecommendationRequestCustomerCustomerId(recommendationItemId, customerId)
+                .findByRecommendationItemIdAndRecommendationRequestCustomerCustomerIdIn(recommendationItemId, authorizedIds)
                 .filter(item -> item.getProduct().getProductId().equals(productId))
                 .ifPresent(item -> {
                     item.setSelectedForRegistration(true);

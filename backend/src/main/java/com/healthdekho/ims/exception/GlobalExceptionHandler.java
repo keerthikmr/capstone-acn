@@ -43,7 +43,7 @@ public class GlobalExceptionHandler {
         return buildResponse(HttpStatus.BAD_REQUEST, ex.getMessage(), request, null);
     }
 
-    @ExceptionHandler({DuplicatePolicyException.class, AccountAlreadyExistsException.class})
+    @ExceptionHandler({DuplicatePolicyException.class, DuplicateCustomerException.class, AccountAlreadyExistsException.class})
     public ResponseEntity<ApiErrorResponse> handleDuplicateConflict(
             RuntimeException ex,
             HttpServletRequest request

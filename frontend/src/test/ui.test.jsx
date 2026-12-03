@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { ThemeProvider } from '../context/ThemeContext';
 import { ToastProvider, useToast } from '../context/ToastContext';
@@ -15,6 +15,7 @@ import PolicyCalculatorReceipt from '../components/widgets/PolicyCalculatorRecei
 import LoginPage from '../pages/LoginPage';
 import SignupPage from '../pages/SignupPage';
 import DashboardPage from '../pages/DashboardPage';
+import PolicyHoldersPage from '../pages/PolicyHoldersPage';
 import PolicyRegistrationPage from '../pages/PolicyRegistrationPage';
 import apiClient from '../api/client';
 
@@ -35,6 +36,7 @@ vi.mock('../context/AuthContext', () => ({
     login: mockLogin,
     signup: mockSignup,
     logout: vi.fn(),
+    updateSelfSession: vi.fn(),
   }),
 }));
 
@@ -45,6 +47,8 @@ vi.mock('../api/client', async () => {
     default: {
       get: vi.fn(),
       post: vi.fn(),
+      put: vi.fn(),
+      delete: vi.fn(),
     },
   };
 });
@@ -252,8 +256,23 @@ describe('HealthDekho UI Overhaul Component & Flow Tests', () => {
     expect(localStorage.getItem('hd_theme')).toBe('light');
   });
 
-  it('loads PolicyRegistrationPage with available products and age eligibility', async () => {
+  it('loads PolicyRegistrationPage with managed customers, available products, and age eligibility', async () => {
     apiClient.get.mockImplementation((url) => {
+      if (url === '/customers') {
+        return Promise.resolve({
+          data: [
+            {
+              customerId: 1,
+              fullName: 'Aarav Sharma',
+              dateOfBirth: '1994-05-12',
+              phone: '9876501001',
+              email: 'aarav.sharma@example.com',
+              self: true,
+              status: 'ACTIVE',
+            },
+          ],
+        });
+      }
       if (url === '/products/available') {
         return Promise.resolve({
           data: [
@@ -287,7 +306,76 @@ describe('HealthDekho UI Overhaul Component & Flow Tests', () => {
       expect(screen.getByText('Entry Age Eligible')).toBeInTheDocument();
     });
 
+    expect(screen.getByLabelText('Registering Policy For')).toBeInTheDocument();
     expect(screen.getByText('Confirm Policy Registration')).toBeInTheDocument();
+  });
+
+  it('loads PolicyHoldersPage and creates a managed dependent profile', async () => {
+    apiClient.get.mockImplementation((url) => {
+      if (url === '/customers') {
+        return Promise.resolve({
+          data: [
+            {
+              customerId: 1,
+              fullName: 'Aarav Sharma',
+              dateOfBirth: '1990-04-15',
+              phone: '9876501001',
+              email: 'aarav.sharma@example.com',
+              self: true,
+              status: 'ACTIVE',
+            },
+          ],
+        });
+      }
+      if (url === '/dashboard/policies') {
+        return Promise.resolve({ data: [] });
+      }
+      return Promise.resolve({ data: {} });
+    });
+
+    apiClient.post.mockResolvedValueOnce({
+      data: {
+        customerId: 2,
+        fullName: 'Vivaan Sharma',
+        dateOfBirth: '2006-05-10',
+        phone: '9876501099',
+        email: null,
+        self: false,
+        status: 'ACTIVE',
+      },
+    });
+
+    render(
+      <ToastProvider>
+        <MemoryRouter>
+          <PolicyHoldersPage />
+        </MemoryRouter>
+      </ToastProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Aarav Sharma')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Add Policy Holder/i }));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Full Name *'), { target: { value: 'Vivaan Sharma' } });
+    fireEvent.change(within(dialog).getByLabelText('Date of Birth *'), { target: { value: '2006-05-10' } });
+    fireEvent.change(within(dialog).getByLabelText('Phone Number *'), { target: { value: '9876501099' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add Policy Holder' }));
+
+    await waitFor(() => {
+      expect(apiClient.post).toHaveBeenCalledWith('/customers', {
+        fullName: 'Vivaan Sharma',
+        dateOfBirth: '2006-05-10',
+        phone: '9876501099',
+        email: null,
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText('Vivaan Sharma')).toBeInTheDocument();
+    });
   });
 
   it('renders PortfolioMixChart breakdown and SegmentedControl interactions', () => {

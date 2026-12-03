@@ -52,6 +52,7 @@ public class ClaimService {
     private final ClaimAssessmentRepository assessmentRepository;
     private final ClaimDecisionRepository decisionRepository;
     private final CustomerPolicyRepository policyRepository;
+    private final CustomerManagementService customerManagementService;
     private final ClaimComplianceService complianceService;
     private final SpringAiClaimAssessmentAdvisor aiAssessmentAdvisor;
     private final String modelVersion;
@@ -62,6 +63,7 @@ public class ClaimService {
             ClaimAssessmentRepository assessmentRepository,
             ClaimDecisionRepository decisionRepository,
             CustomerPolicyRepository policyRepository,
+            CustomerManagementService customerManagementService,
             ClaimComplianceService complianceService,
             SpringAiClaimAssessmentAdvisor aiAssessmentAdvisor,
             @Value("${app.ai.model-version:deployment-v1}") String modelVersion,
@@ -71,6 +73,7 @@ public class ClaimService {
         this.assessmentRepository = assessmentRepository;
         this.decisionRepository = decisionRepository;
         this.policyRepository = policyRepository;
+        this.customerManagementService = customerManagementService;
         this.complianceService = complianceService;
         this.aiAssessmentAdvisor = aiAssessmentAdvisor;
         this.modelVersion = modelVersion;
@@ -84,7 +87,7 @@ public class ClaimService {
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Policy not found with identifier: " + policyNumber));
 
-        if (!user.isAdmin() && !policy.getCustomer().getCustomerId().equals(user.getCustomerId())) {
+        if (!customerManagementService.canAccessCustomer(user, policy.getCustomer())) {
             throw new AccessDeniedException(
                     "You are not authorized to file a claim for policy " + policy.getPolicyNumber());
         }
@@ -129,11 +132,15 @@ public class ClaimService {
         int safePage = Math.max(page, 0);
         int safeSize = Math.min(Math.max(size, 1), 50);
 
+        List<Long> authorizedCustomerIds = user.isAdmin()
+                ? List.of()
+                : customerManagementService.getAuthorizedCustomerIds(user.getCustomerId());
+
         Specification<InsuranceClaim> spec = (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
 
             if (!user.isAdmin()) {
-                predicates.add(cb.equal(root.get("customer").get("customerId"), user.getCustomerId()));
+                predicates.add(root.get("customer").get("customerId").in(authorizedCustomerIds));
             }
             if (claimStatus != null) {
                 predicates.add(cb.equal(root.get("claimStatus"), claimStatus));
@@ -300,7 +307,7 @@ public class ClaimService {
         InsuranceClaim claim = claimRepository.findByClaimNumberIgnoreCase(claimNumber.trim())
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Claim not found with identifier: " + claimNumber));
-        if (!user.isAdmin() && !claim.getCustomer().getCustomerId().equals(user.getCustomerId())) {
+        if (!customerManagementService.canAccessCustomer(user, claim.getCustomer())) {
             throw new AccessDeniedException(
                     "You are not authorized to access claim " + claim.getClaimNumber());
         }

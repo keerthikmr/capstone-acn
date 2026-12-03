@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -10,6 +10,7 @@ import {
   History,
   Info,
   Sparkles,
+  User,
 } from 'lucide-react';
 import apiClient, { extractErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
@@ -51,6 +52,8 @@ export default function RecommendationsPage() {
   const toast = useToast();
   const navigate = useNavigate();
 
+  const [customers, setCustomers] = useState([]);
+  const [selectedCustomerId, setSelectedCustomerId] = useState('');
   const [dateOfBirth, setDateOfBirth] = useState(user?.dateOfBirth || '');
   const [insuranceGoals, setInsuranceGoals] = useState('');
   const [preferredTerm, setPreferredTerm] = useState('');
@@ -61,37 +64,58 @@ export default function RecommendationsPage() {
   const [loading, setLoading] = useState(false);
   const [loadingHistory, setLoadingHistory] = useState(true);
   const [error, setError] = useState('');
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
 
   const todayIso = getTodayLocalIso();
   const isFutureDob = Boolean(dateOfBirth && dateOfBirth > todayIso);
   const calculatedAge = isFutureDob ? null : calculateAgeFromDob(dateOfBirth);
 
+  const selectedCustomer = customers.find((c) => String(c.customerId) === String(selectedCustomerId));
+  const referenceDob = selectedCustomer?.dateOfBirth || user?.dateOfBirth;
   const isDobOverridden = Boolean(
-    user?.dateOfBirth && dateOfBirth && user.dateOfBirth !== dateOfBirth
+    referenceDob && dateOfBirth && referenceDob !== dateOfBirth
   );
 
   useEffect(() => {
-    if (user?.dateOfBirth && !dateOfBirth) {
+    if (user?.dateOfBirth && !dateOfBirth && customers.length === 0) {
       setDateOfBirth(user.dateOfBirth);
     }
-  }, [user?.dateOfBirth, dateOfBirth]);
+  }, [user?.dateOfBirth, dateOfBirth, customers.length]);
 
   useEffect(() => {
     let active = true;
     async function loadInitial() {
       try {
-        const historyRes = await apiClient.get('/recommendations');
+        const [historyRes, customersRes] = await Promise.allSettled([
+          apiClient.get('/recommendations'),
+          apiClient.get('/customers'),
+        ]);
         if (!active) return;
 
-        setHistory(historyRes.data);
-        if (historyRes.data.length > 0) {
-          setLatestResult(historyRes.data[0]);
+        if (historyRes.status === 'rejected') throw historyRes.reason;
+
+        const historyData = historyRes.value.data || [];
+        setHistory(historyData);
+        if (historyData.length > 0) {
+          setLatestResult(historyData[0]);
+        }
+
+        const loadedCustomers =
+          customersRes.status === 'fulfilled' && Array.isArray(customersRes.value?.data)
+            ? customersRes.value.data
+            : [];
+        setCustomers(loadedCustomers);
+        const selfCustomer = loadedCustomers.find((c) => c.self) || loadedCustomers[0];
+        if (selfCustomer) {
+          setSelectedCustomerId(String(selfCustomer.customerId));
+          setDateOfBirth(selfCustomer.dateOfBirth);
         }
       } catch (err) {
         if (active) {
           const msg = extractErrorMessage(err, 'Unable to load recommendation history.');
           setError(msg);
-          toast.error(msg);
+          toastRef.current.error(msg);
         }
       } finally {
         if (active) {
@@ -103,7 +127,15 @@ export default function RecommendationsPage() {
     return () => {
       active = false;
     };
-  }, [toast]);
+  }, []);
+
+  const handleCustomerChange = (nextId) => {
+    setSelectedCustomerId(nextId);
+    const match = customers.find((c) => String(c.customerId) === String(nextId));
+    if (match?.dateOfBirth) {
+      setDateOfBirth(match.dateOfBirth);
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -123,6 +155,7 @@ export default function RecommendationsPage() {
         insuranceGoals: insuranceGoals.trim() || null,
         preferredTerm: preferredTerm.trim() || null,
         preferredPolicyType: preferredPolicyType || null,
+        customerId: selectedCustomerId ? Number(selectedCustomerId) : null,
       };
       const res = await apiClient.post('/recommendations', payload);
       setLatestResult(res.data);
@@ -184,6 +217,30 @@ export default function RecommendationsPage() {
           </div>
 
           <form onSubmit={handleSubmit} noValidate style={{ display: 'grid', gap: '1rem' }}>
+            {customers.length > 0 && (
+              <div className="form-field">
+                <label htmlFor="rec-customer">Recommend For Policyholder</label>
+                <div className="input-wrap">
+                  <span className="input-icon-left">
+                    <User size={16} />
+                  </span>
+                  <select
+                    id="rec-customer"
+                    name="customerId"
+                    className="has-left-icon"
+                    value={selectedCustomerId}
+                    onChange={(e) => handleCustomerChange(e.target.value)}
+                  >
+                    {customers.map((c) => (
+                      <option key={c.customerId} value={c.customerId}>
+                        {c.fullName} {c.self ? '(Self)' : '(Dependent)'}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            )}
+
             <div className="form-field">
               <label htmlFor="rec-dob">Date of Birth</label>
               <div className="input-wrap">
@@ -209,7 +266,8 @@ export default function RecommendationsPage() {
               <div className="alert alert-info" style={{ marginBottom: 0 }}>
                 <Info size={16} style={{ flexShrink: 0, marginTop: '0.1rem' }} />
                 <div className="alert-content" style={{ fontSize: '0.82rem' }}>
-                  Previewing age <strong>{calculatedAge} yrs</strong>. Policy registration uses your profile DOB ({user?.dateOfBirth}).
+                  Previewing age <strong>{calculatedAge} yrs</strong>. Policy registration uses{' '}
+                  {selectedCustomer ? `${selectedCustomer.fullName}'s` : 'your'} profile DOB ({referenceDob}).
                 </div>
               </div>
             )}
@@ -398,7 +456,9 @@ export default function RecommendationsPage() {
                             className="btn btn-primary btn-sm"
                             onClick={() =>
                               navigate(
-                                `/register-policy?productId=${item.productId}&recommendationItemId=${item.recommendationItemId}`
+                                `/register-policy?productId=${item.productId}&recommendationItemId=${item.recommendationItemId}${
+                                  latestResult.customerId ? `&customerId=${latestResult.customerId}` : ''
+                                }`
                               )
                             }
                           >

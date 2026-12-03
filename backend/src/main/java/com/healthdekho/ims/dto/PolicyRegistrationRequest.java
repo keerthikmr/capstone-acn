@@ -10,6 +10,11 @@ public record PolicyRegistrationRequest(
 
         LocalDate startDate,
 
-        Long recommendationItemId
+        Long recommendationItemId,
+
+        Long customerId
 ) {
+    public PolicyRegistrationRequest(Long productId, LocalDate startDate, Long recommendationItemId) {
+        this(productId, startDate, recommendationItemId, null);
+    }
 }

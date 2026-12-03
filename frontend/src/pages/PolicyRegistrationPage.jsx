@@ -9,10 +9,12 @@ import {
   Printer,
   ShieldCheck,
   UserCheck,
+  UserPlus,
 } from 'lucide-react';
 import apiClient, { extractErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import AddCustomerForm from '../components/AddCustomerForm';
 import AnimatedPage from '../components/ui/AnimatedPage';
 import EmptyState from '../components/ui/EmptyState';
 import Modal from '../components/ui/Modal';
@@ -38,7 +40,12 @@ export default function PolicyRegistrationPage() {
   const [searchParams] = useSearchParams();
 
   const initialProductId = searchParams.get('productId') || '';
+  const initialCustomerId = searchParams.get('customerId') || '';
   const recommendationItemId = searchParams.get('recommendationItemId');
+
+  const [customers, setCustomers] = useState([]);
+  const [selectedCustomerId, setSelectedCustomerId] = useState(initialCustomerId);
+  const [showAddCustomerModal, setShowAddCustomerModal] = useState(false);
 
   const [availableProducts, setAvailableProducts] = useState([]);
   const [selectedProductId, setSelectedProductId] = useState(initialProductId);
@@ -47,6 +54,7 @@ export default function PolicyRegistrationPage() {
 
   const [showScheduleModal, setShowScheduleModal] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadingProducts, setLoadingProducts] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [confirmation, setConfirmation] = useState(null);
@@ -61,29 +69,61 @@ export default function PolicyRegistrationPage() {
     setSelectedProduct(product);
   };
 
+  const loadProductsForCustomer = async (customerId, preferredProductId) => {
+    setLoadingProducts(true);
+    try {
+      const res = await apiClient.get('/products/available', {
+        params: customerId ? { customerId } : undefined,
+      });
+      const products = res.data || [];
+      setAvailableProducts(products);
+
+      const targetProdId = preferredProductId || '';
+      if (targetProdId) {
+        const found = products.find((p) => String(p.productId) === String(targetProdId));
+        if (found) {
+          applySelectedProduct(found);
+        } else {
+          const singleRes = await apiClient.get(`/products/${targetProdId}`);
+          applySelectedProduct(singleRes.data);
+        }
+      } else if (products.length > 0) {
+        applySelectedProduct(products[0]);
+      } else {
+        applySelectedProduct(null);
+      }
+    } finally {
+      setLoadingProducts(false);
+    }
+  };
+
   useEffect(() => {
     let active = true;
     async function init() {
       setLoading(true);
       setError('');
       try {
-        const res = await apiClient.get('/products/available');
-        if (!active) return;
-        setAvailableProducts(res.data);
-
-        if (initialProductId) {
-          const found = res.data.find((p) => String(p.productId) === String(initialProductId));
-          if (found) {
-            applySelectedProduct(found);
-          } else {
-            const singleRes = await apiClient.get(`/products/${initialProductId}`);
-            if (active) applySelectedProduct(singleRes.data);
+        let loadedCustomers = [];
+        try {
+          const customersRes = await apiClient.get('/customers');
+          if (Array.isArray(customersRes?.data)) {
+            loadedCustomers = customersRes.data;
           }
-        } else if (res.data.length > 0) {
-          applySelectedProduct(res.data[0]);
-        } else {
-          applySelectedProduct(null);
+        } catch {
+          // Non-blocking fallback when no customer profiles endpoint data applies
         }
+        if (!active) return;
+
+        setCustomers(loadedCustomers);
+        const matchedCustomer =
+          loadedCustomers.find((c) => String(c.customerId) === String(initialCustomerId)) ||
+          loadedCustomers.find((c) => c.self) ||
+          loadedCustomers[0] ||
+          null;
+
+        const resolvedCustomerId = matchedCustomer ? String(matchedCustomer.customerId) : '';
+        setSelectedCustomerId(resolvedCustomerId);
+        await loadProductsForCustomer(resolvedCustomerId, initialProductId);
       } catch (err) {
         if (active) {
           const msg = extractErrorMessage(err, 'Unable to load policy registration details.');
@@ -96,7 +136,45 @@ export default function PolicyRegistrationPage() {
     }
     init();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialProductId]);
+  }, [initialCustomerId, initialProductId]);
+
+  const activeCustomer = useMemo(
+    () => customers.find((c) => String(c.customerId) === String(selectedCustomerId)) || user || null,
+    [customers, selectedCustomerId, user]
+  );
+
+  const handleCustomerChange = async (value) => {
+    setError('');
+    setConfirmation(null);
+    if (value === '__NEW__') {
+      setShowAddCustomerModal(true);
+      return;
+    }
+    setSelectedCustomerId(value);
+    try {
+      await loadProductsForCustomer(value, selectedProductId || initialProductId);
+    } catch (err) {
+      const msg = extractErrorMessage(err, 'Unable to load available products for selected customer.');
+      setError(msg);
+      toast.error(msg);
+    }
+  };
+
+  const handleCustomerCreated = async (created) => {
+    setCustomers((prev) => [...prev, created]);
+    const nextId = String(created.customerId);
+    setSelectedCustomerId(nextId);
+    setShowAddCustomerModal(false);
+    setError('');
+    setConfirmation(null);
+    try {
+      await loadProductsForCustomer(nextId, selectedProductId || initialProductId);
+    } catch (err) {
+      const msg = extractErrorMessage(err, 'Unable to load available products for new customer.');
+      setError(msg);
+      toast.error(msg);
+    }
+  };
 
   const handleProductChange = (newId) => {
     const match = availableProducts.find((p) => String(p.productId) === String(newId));
@@ -134,18 +212,18 @@ export default function PolicyRegistrationPage() {
   }, [selectedProduct, startDate, effectiveTermMonths, effectiveFrequency, effectivePremiumAmount]);
 
   const entryAgeOnStartDate = useMemo(() => {
-    if (!user?.dateOfBirth || !startDate) return null;
-    return calculateAgeOnDate(user.dateOfBirth, startDate);
-  }, [user?.dateOfBirth, startDate]);
+    if (!activeCustomer?.dateOfBirth || !startDate) return null;
+    return calculateAgeOnDate(activeCustomer.dateOfBirth, startDate);
+  }, [activeCustomer?.dateOfBirth, startDate]);
 
   const ageValidation = useMemo(() => {
-    if (!user?.dateOfBirth || !selectedProduct || !startDate) {
+    if (!activeCustomer?.dateOfBirth || !selectedProduct || !startDate) {
       return { valid: true, message: '', eligibleAlternatives: [] };
     }
-    if (startDate < user.dateOfBirth) {
+    if (startDate < activeCustomer.dateOfBirth) {
       return {
         valid: false,
-        message: `Policy Start Date (${startDate}) cannot be earlier than your Date of Birth (${user.dateOfBirth}).`,
+        message: `Policy Start Date (${startDate}) cannot be earlier than ${activeCustomer.fullName}'s Date of Birth (${activeCustomer.dateOfBirth}).`,
         eligibleAlternatives: [],
       };
     }
@@ -166,12 +244,12 @@ export default function PolicyRegistrationPage() {
           : `above the maximum entry age of ${maxEntryAge} years`;
       return {
         valid: false,
-        message: `${user.fullName} will be ${entryAgeOnStartDate} years old on ${startDate}, which is ${reason} for ${policyName} (eligible entry age: ${minEntryAge}–${maxEntryAge} years).`,
+        message: `${activeCustomer.fullName} will be ${entryAgeOnStartDate} years old on ${startDate}, which is ${reason} for ${policyName} (eligible entry age: ${minEntryAge}–${maxEntryAge} years).`,
         eligibleAlternatives: alternatives,
       };
     }
     return { valid: true, message: '', eligibleAlternatives: [] };
-  }, [user, selectedProduct, startDate, entryAgeOnStartDate, availableProducts]);
+  }, [activeCustomer, selectedProduct, startDate, entryAgeOnStartDate, availableProducts]);
 
   const isAlreadyOwned = Boolean(
     selectedProduct &&
@@ -206,6 +284,7 @@ export default function PolicyRegistrationPage() {
         productId: Number(selectedProduct.productId),
         startDate,
         recommendationItemId: recommendationItemId ? Number(recommendationItemId) : null,
+        customerId: selectedCustomerId ? Number(selectedCustomerId) : null,
       };
       const res = await apiClient.post('/policies', payload);
       setConfirmation(res.data);
@@ -269,27 +348,57 @@ export default function PolicyRegistrationPage() {
                     <UserCheck size={18} color="var(--brand-primary)" />
                     <span>Policyholder Profile</span>
                   </h2>
-                  <span className="badge badge-neutral">Verified Account</span>
+                  {customers.length > 0 ? (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => setShowAddCustomerModal(true)}
+                    >
+                      <UserPlus size={14} />
+                      <span>Add Member</span>
+                    </button>
+                  ) : (
+                    <span className="badge badge-neutral">Verified Account</span>
+                  )}
                 </div>
+
+                {customers.length > 0 && (
+                  <div className="form-field" style={{ marginBottom: '0.9rem' }}>
+                    <label htmlFor="customer-select">Registering Policy For</label>
+                    <select
+                      id="customer-select"
+                      name="customerId"
+                      value={selectedCustomerId}
+                      onChange={(e) => handleCustomerChange(e.target.value)}
+                    >
+                      {customers.map((c) => (
+                        <option key={c.customerId} value={c.customerId}>
+                          {c.fullName} {c.self ? '(Self)' : '(Family / Dependent)'} — DOB: {c.dateOfBirth}
+                        </option>
+                      ))}
+                      <option value="__NEW__">+ Add New Customer / Family Member...</option>
+                    </select>
+                  </div>
+                )}
 
                 <div className="policy-card-meta-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))' }}>
                   <div>
                     <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>
                       Full Name
                     </span>
-                    <strong>{user?.fullName || '—'}</strong>
+                    <strong>{activeCustomer?.fullName || '—'}</strong>
                   </div>
                   <div>
                     <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>
                       Date of Birth
                     </span>
-                    <strong className="tabular-nums">{user?.dateOfBirth || 'Not set'}</strong>
+                    <strong className="tabular-nums">{activeCustomer?.dateOfBirth || 'Not set'}</strong>
                   </div>
                   <div>
                     <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>
                       Contact
                     </span>
-                    <strong>{[user?.phone, user?.email].filter(Boolean).join(' · ') || '—'}</strong>
+                    <strong>{[activeCustomer?.phone, activeCustomer?.email].filter(Boolean).join(' · ') || '—'}</strong>
                   </div>
                 </div>
               </section>
@@ -308,12 +417,14 @@ export default function PolicyRegistrationPage() {
                   </div>
                 </div>
 
-                {!selectedProduct && availableProducts.length === 0 ? (
+                {loadingProducts ? (
+                  <SkeletonTable rows={3} columns={4} />
+                ) : !selectedProduct && availableProducts.length === 0 ? (
                   <EmptyState
                     compact
                     icon={ShieldCheck}
                     title="All catalog products are registered"
-                    description="You have already registered for every active insurance product currently in the catalog."
+                    description={`${activeCustomer?.fullName || 'This policyholder'} has already registered for every active insurance product currently in the catalog.`}
                     action={
                       <Link to="/dashboard" className="btn btn-primary btn-sm">
                         <span>View Dashboard</span>
@@ -401,7 +512,7 @@ export default function PolicyRegistrationPage() {
                       <div className="alert alert-warning" style={{ marginTop: '0.9rem', marginBottom: 0 }}>
                         <AlertTriangle size={17} />
                         <div className="alert-content" style={{ fontSize: '0.84rem' }}>
-                          <strong>Already Registered:</strong> You already own a policy for{' '}
+                          <strong>Already Registered:</strong> {activeCustomer?.fullName || 'This policyholder'} already owns a policy for{' '}
                           <strong>{selectedProduct?.policyName}</strong>. Please choose another available plan.
                         </div>
                       </div>
@@ -409,7 +520,7 @@ export default function PolicyRegistrationPage() {
 
                     {selectedProduct && (
                       <AgeEligibilityGauge
-                        customerName={user?.fullName}
+                        customerName={activeCustomer?.fullName}
                         startDate={startDate}
                         age={entryAgeOnStartDate}
                         minEntryAge={selectedProduct.minEntryAge}
@@ -427,7 +538,7 @@ export default function PolicyRegistrationPage() {
 
             <PolicyCalculatorReceipt
               product={selectedProduct}
-              customer={user}
+              customer={activeCustomer}
               startDate={startDate}
               maturityDate={maturityDate}
               effectiveTermMonths={effectiveTermMonths}
@@ -561,6 +672,25 @@ export default function PolicyRegistrationPage() {
             </div>
           </div>
         )}
+      </Modal>
+      <Modal
+        open={showAddCustomerModal}
+        onClose={() => setShowAddCustomerModal(false)}
+        size="md"
+        title={
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}>
+            <UserPlus size={19} color="var(--brand-primary)" />
+            <span>Add New Customer / Family Member</span>
+          </span>
+        }
+        subtitle="Create a dependent or family member profile to check eligibility and register policies."
+      >
+        <AddCustomerForm
+          embedded
+          submitLabel="Save & Select Policyholder"
+          onCreated={handleCustomerCreated}
+          onCancel={() => setShowAddCustomerModal(false)}
+        />
       </Modal>
     </AnimatedPage>
   );

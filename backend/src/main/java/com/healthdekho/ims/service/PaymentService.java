@@ -44,15 +44,18 @@ public class PaymentService {
     private final CustomerPolicyRepository customerPolicyRepository;
     private final PremiumInstallmentRepository installmentRepository;
     private final PremiumPaymentRepository paymentRepository;
+    private final CustomerManagementService customerManagementService;
 
     public PaymentService(
             CustomerPolicyRepository customerPolicyRepository,
             PremiumInstallmentRepository installmentRepository,
-            PremiumPaymentRepository paymentRepository
+            PremiumPaymentRepository paymentRepository,
+            CustomerManagementService customerManagementService
     ) {
         this.customerPolicyRepository = customerPolicyRepository;
         this.installmentRepository = installmentRepository;
         this.paymentRepository = paymentRepository;
+        this.customerManagementService = customerManagementService;
     }
 
     @Transactional(readOnly = true)
@@ -288,7 +291,7 @@ public class PaymentService {
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Policy not found for identifier: " + policyNumber.trim()));
 
-        if (!user.isAdmin() && !policy.getCustomer().getCustomerId().equals(user.getCustomerId())) {
+        if (!customerManagementService.canAccessCustomer(user, policy.getCustomer())) {
             throw new AccessDeniedException("You are not authorized to access policy " + policy.getPolicyNumber());
         }
         return policy;

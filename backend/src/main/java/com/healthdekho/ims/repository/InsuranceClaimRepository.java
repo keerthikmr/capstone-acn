@@ -23,6 +23,8 @@ public interface InsuranceClaimRepository
 
     boolean existsByPolicyPolicyId(Long policyId);
 
+    boolean existsByCustomerCustomerId(Long customerId);
+
     boolean existsByClaimNumberIgnoreCase(String claimNumber);
 
     @Query("SELECT COALESCE(MAX(c.claimId), 0) FROM InsuranceClaim c")

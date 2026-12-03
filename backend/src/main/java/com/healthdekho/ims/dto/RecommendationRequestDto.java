@@ -16,6 +16,16 @@ public record RecommendationRequestDto(
         @Size(max = 50, message = "Preferred term must not exceed 50 characters")
         String preferredTerm,
 
-        PolicyType preferredPolicyType
+        PolicyType preferredPolicyType,
+
+        Long customerId
 ) {
+    public RecommendationRequestDto(
+            LocalDate dateOfBirth,
+            String insuranceGoals,
+            String preferredTerm,
+            PolicyType preferredPolicyType
+    ) {
+        this(dateOfBirth, insuranceGoals, preferredTerm, preferredPolicyType, null);
+    }
 }

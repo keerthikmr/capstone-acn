@@ -1,6 +1,7 @@
 package com.healthdekho.ims.service;
 
 import com.healthdekho.ims.dto.InsuranceProductDto;
+import com.healthdekho.ims.entity.Customer;
 import com.healthdekho.ims.entity.InsuranceProduct;
 import com.healthdekho.ims.exception.ResourceNotFoundException;
 import com.healthdekho.ims.repository.CustomerPolicyRepository;
@@ -20,13 +21,29 @@ public class ProductService {
 
     private final InsuranceProductRepository productRepository;
     private final CustomerPolicyRepository customerPolicyRepository;
+    private final CustomerManagementService customerManagementService;
 
     public ProductService(
             InsuranceProductRepository productRepository,
-            CustomerPolicyRepository customerPolicyRepository
+            CustomerPolicyRepository customerPolicyRepository,
+            CustomerManagementService customerManagementService
     ) {
         this.productRepository = productRepository;
         this.customerPolicyRepository = customerPolicyRepository;
+        this.customerManagementService = customerManagementService;
+    }
+
+    /**
+     * Returns active insurance products that the target customer (self or managed dependent)
+     * has not already registered for.
+     */
+    @Transactional(readOnly = true)
+    public List<InsuranceProductDto> getAvailableProductsForAccount(Long accountCustomerId, Long targetCustomerId) {
+        if ((accountCustomerId == null || accountCustomerId <= 0L) && targetCustomerId == null) {
+            return getAvailableProductsForCustomer(accountCustomerId);
+        }
+        Customer targetCustomer = customerManagementService.resolveTargetCustomer(accountCustomerId, targetCustomerId);
+        return getAvailableProductsForCustomer(targetCustomer.getCustomerId());
     }
 
     @Transactional(readOnly = true)

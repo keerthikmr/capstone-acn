@@ -18,6 +18,7 @@ import { getInitials } from './Sidebar';
 
 const ROUTE_TITLES = {
   '/dashboard': 'Portfolio Dashboard',
+  '/policy-holders': 'Policy Holders & Family',
   '/recommendations': 'AI Policy Advisor',
   '/register-policy': 'Policy Registration',
   '/payments': 'Premium Payments',

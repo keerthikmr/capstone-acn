@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
@@ -19,6 +19,7 @@ import {
   Shield,
   ShieldCheck,
   Sparkles,
+  Users,
   Wallet,
 } from 'lucide-react';
 import apiClient, { extractErrorMessage } from '../api/client';
@@ -55,6 +56,8 @@ export default function DashboardPage() {
   const toast = useToast();
   const navigate = useNavigate();
 
+  const [customers, setCustomers] = useState([]);
+  const [selectedCustomerId, setSelectedCustomerId] = useState('');
   const [policies, setPolicies] = useState([]);
   const [timeline, setTimeline] = useState(null);
   const [claimsSummary, setClaimsSummary] = useState({ total: 0, pending: 0, approved: 0 });
@@ -71,7 +74,10 @@ export default function DashboardPage() {
   const [inspectedPolicy, setInspectedPolicy] = useState(null);
 
   const [loading, setLoading] = useState(true);
+  const [loadingProducts, setLoadingProducts] = useState(false);
   const [error, setError] = useState('');
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
 
   useEffect(() => {
     let active = true;
@@ -79,21 +85,35 @@ export default function DashboardPage() {
       setLoading(true);
       setError('');
       try {
-        const [policiesRes, timelineRes, productsRes, claimsRes] = await Promise.allSettled([
+        const [policiesRes, timelineRes, customersRes, claimsRes] = await Promise.allSettled([
           apiClient.get('/dashboard/policies'),
           apiClient.get('/dashboard/timeline'),
-          apiClient.get('/products/available'),
+          apiClient.get('/customers'),
           apiClient.get('/claims', { params: { page: 0, size: 50 } }),
         ]);
         if (!active) return;
 
         if (policiesRes.status === 'rejected') throw policiesRes.reason;
         if (timelineRes.status === 'rejected') throw timelineRes.reason;
-        if (productsRes.status === 'rejected') throw productsRes.reason;
 
         setPolicies(policiesRes.value.data || []);
         setTimeline(timelineRes.value.data || null);
-        setAvailableProducts(productsRes.value.data || []);
+
+        const loadedCustomers =
+          customersRes.status === 'fulfilled' && Array.isArray(customersRes.value?.data)
+            ? customersRes.value.data
+            : [];
+        setCustomers(loadedCustomers);
+
+        const defaultCust = loadedCustomers.find((c) => c.self) || loadedCustomers[0] || null;
+        const defaultId = defaultCust ? String(defaultCust.customerId) : '';
+        setSelectedCustomerId(defaultId);
+
+        const productsRes = await apiClient.get('/products/available', {
+          params: defaultId ? { customerId: defaultId } : undefined,
+        });
+        if (!active) return;
+        setAvailableProducts(productsRes.data || []);
 
         if (claimsRes.status === 'fulfilled' && claimsRes.value.data) {
           const items = claimsRes.value.data.content || [];
@@ -108,7 +128,7 @@ export default function DashboardPage() {
         if (active) {
           const msg = extractErrorMessage(err, 'Unable to load dashboard data.');
           setError(msg);
-          toast.error(msg, 'Dashboard Error');
+          toastRef.current.error(msg, 'Dashboard Error');
         }
       } finally {
         if (active) {
@@ -120,12 +140,35 @@ export default function DashboardPage() {
     return () => {
       active = false;
     };
-  }, [toast]);
+  }, []);
 
-  const customerAge = useMemo(
-    () => (user?.dateOfBirth ? calculateAgeFromDob(user.dateOfBirth) : null),
-    [user?.dateOfBirth]
+  const handleSelectedCustomerChange = async (nextId) => {
+    setSelectedCustomerId(nextId);
+    setLoadingProducts(true);
+    setError('');
+    try {
+      const res = await apiClient.get('/products/available', {
+        params: nextId ? { customerId: nextId } : undefined,
+      });
+      setAvailableProducts(res.data || []);
+    } catch (err) {
+      const msg = extractErrorMessage(err, 'Unable to load available products for selected customer.');
+      setError(msg);
+      toast.error(msg);
+    } finally {
+      setLoadingProducts(false);
+    }
+  };
+
+  const selectedCustomer = useMemo(
+    () => customers.find((c) => String(c.customerId) === String(selectedCustomerId)) || null,
+    [customers, selectedCustomerId]
   );
+
+  const customerAge = useMemo(() => {
+    const dob = selectedCustomer?.dateOfBirth || user?.dateOfBirth;
+    return dob ? calculateAgeFromDob(dob) : null;
+  }, [selectedCustomer?.dateOfBirth, user?.dateOfBirth]);
 
   const activePolicies = useMemo(
     () => policies.filter((p) => p.status !== 'CANCELLED'),
@@ -186,6 +229,12 @@ export default function DashboardPage() {
           </p>
         </div>
         <div className="actions-row" style={{ marginTop: 0 }}>
+          {!isAdmin && (
+            <Link to="/policy-holders" className="btn btn-secondary">
+              <Users size={16} />
+              <span>Policy Holders</span>
+            </Link>
+          )}
           <Link to="/recommendations" className="btn btn-secondary">
             <Sparkles size={16} color="var(--ai-accent)" />
             <span>AI Policy Advisor</span>
@@ -706,20 +755,47 @@ export default function DashboardPage() {
               <span>Available Insurance Products</span>
             </h2>
             <p className="section-subtitle">
-              Active catalog plans you have not registered for, with live entry-age eligibility indicators.
+              {selectedCustomer
+                ? `Active catalog plans not yet registered for ${selectedCustomer.fullName}, with live entry-age eligibility indicators.`
+                : 'Active catalog plans you have not registered for, with live entry-age eligibility indicators.'}
             </p>
           </div>
 
-          <SegmentedControl
-            options={[
-              { value: 'cards', label: 'Cards', icon: LayoutGrid },
-              { value: 'table', label: 'Table', icon: List },
-            ]}
-            value={productViewMode}
-            onChange={setProductViewMode}
-            layoutId="dashboard-product-view"
-            ariaLabel="Products view mode"
-          />
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.65rem', alignItems: 'center' }}>
+            {customers.length > 0 && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                <label
+                  htmlFor="dashboard-customer-select"
+                  style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}
+                >
+                  Checking for:
+                </label>
+                <select
+                  id="dashboard-customer-select"
+                  className="control-compact"
+                  value={selectedCustomerId}
+                  onChange={(e) => handleSelectedCustomerChange(e.target.value)}
+                >
+                  {customers.map((c) => (
+                    <option key={c.customerId} value={c.customerId}>
+                      {c.fullName} {c.self ? '(Self)' : '(Dependent)'}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <SegmentedControl
+              options={[
+                { value: 'cards', label: 'Cards', icon: LayoutGrid },
+                { value: 'table', label: 'Table', icon: List },
+              ]}
+              value={productViewMode}
+              onChange={setProductViewMode}
+              layoutId="dashboard-product-view"
+              ariaLabel="Products view mode"
+            />
+          </div>
         </div>
 
         <div className="sub-panel" style={{ marginBottom: '1.1rem' }}>
@@ -782,7 +858,7 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        {loading ? (
+        {loading || loadingProducts ? (
           <SkeletonTable rows={3} columns={5} />
         ) : availableProducts.length === 0 ? (
           <EmptyState
@@ -880,7 +956,13 @@ export default function DashboardPage() {
                         type="button"
                         className="btn btn-primary btn-sm"
                         style={{ marginLeft: 'auto' }}
-                        onClick={() => navigate(`/register-policy?productId=${product.productId}`)}
+                        onClick={() =>
+                          navigate(
+                            `/register-policy?productId=${product.productId}${
+                              selectedCustomerId ? `&customerId=${selectedCustomerId}` : ''
+                            }`
+                          )
+                        }
                       >
                         <span>Register</span>
                         <ArrowRight size={14} />
@@ -922,7 +1004,13 @@ export default function DashboardPage() {
                       <button
                         type="button"
                         className="btn btn-primary btn-sm"
-                        onClick={() => navigate(`/register-policy?productId=${product.productId}`)}
+                        onClick={() =>
+                          navigate(
+                            `/register-policy?productId=${product.productId}${
+                              selectedCustomerId ? `&customerId=${selectedCustomerId}` : ''
+                            }`
+                          )
+                        }
                       >
                         Register
                       </button>
